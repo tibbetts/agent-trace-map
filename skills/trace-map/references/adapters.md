@@ -1,6 +1,6 @@
 # Connect other sources
 
-An adapter is a Python file with a class `Mine`, based on `Setup`. Use it with `--adapter mine.py`. Override only what you need; the defaults are in [`setup.py`](../skills/trace-map/scripts/tracemap/setup.py).
+An adapter is a Python file with a class `Mine`, based on `Setup`. Use it with `--adapter mine.py`. Override only what you need; the defaults are in [`setup.py`](../scripts/tracemap/setup.py).
 
 Adapters are ordinary Python and run with your permissions, so read one before you use it.
 
@@ -32,10 +32,12 @@ class Mine(Setup):
 | `counted(session)` | Whether a session counts |
 | `lead(key, known)` | The agent that a worktree or subagent belongs to |
 | `prepare(sizes)`, `groups()`, `group(project)`, `home(group)` | The groups, their colors and where they gather |
-| `label(key)` | The text shown, and whether it is a real name. Every agent name passes through here |
+| `label(key)` | The text shown, and whether it is a real name |
 | `status()` | Live status per agent and machine, which machines answered, and the ids of open sessions |
 | `links(store)` | Messages between agents, or with you (`PERSON`) |
 | `problems()` | Sentences the page should show, such as a source that did not answer |
+
+Share-safe mode comes last, after your adapter. It gives every name, title, note, machine and problem from it a neutral text, unless the name was allowed with `--show`. Counts, times and lines from your adapter stay.
 
 Status words are `working`, `blocked`, `done` and `idle`. When a machine did not answer, the page says that status there is not known.
 

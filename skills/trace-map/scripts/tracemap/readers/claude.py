@@ -1,9 +1,8 @@
 """Claude Code: <folder>/projects/<project>/<session>.jsonl, and <session>/subagents/**/agent-<id>.jsonl beside it."""
-import glob, json, os
+import json, os
 
 from ..kinds import kind
-from . import Batch, Session, epoch, key
-from .files import lines, stamp
+from . import Batch, Session, epoch, files, key, text
 
 NAME = 'Claude Code'
 DEFAULT = ['~/.claude/projects']
@@ -11,15 +10,8 @@ DEFAULT = ['~/.claude/projects']
 
 def find(folders):
     """-> [(id, stamp, path)]"""
-    out = []
-    for d in folders:
-        d = os.path.expanduser(d)
-        if os.path.isdir(os.path.join(d, 'projects')):
-            d = os.path.join(d, 'projects')
-        for p in glob.iglob(os.path.join(glob.escape(d), '*', '**', '*.jsonl'), recursive=True):
-            if os.path.basename(p) != 'journal.jsonl':
-                out.append(('claude:' + os.path.relpath(p, d)[:-6], stamp(p), p))
-    return out
+    return [('claude:' + rel[:-6], stamp, path) for rel, stamp, path in files.find(
+        folders, 'projects', lambda p: p.endswith('.jsonl') and os.sep in p and os.path.basename(p) != 'journal.jsonl')]
 
 
 def _sub(path):
@@ -27,9 +19,9 @@ def _sub(path):
     if '/subagents/' not in path.replace(os.sep, '/'):
         return ''
     try:
-        with open(path[:-6] + '.meta.json') as f:
-            return str(json.load(f).get('agentType') or 'subagent')[:60]
-    except (OSError, ValueError, AttributeError):
+        with files.opened(path[:-6] + '.meta.json') as f:
+            return text(json.loads(f.read(1 << 20)).get('agentType'))[:60] or 'subagent'
+    except (OSError, files.NotAFile, ValueError, AttributeError, RecursionError):
         return 'subagent'
 
 
@@ -41,9 +33,37 @@ def _text(c):
     return ''
 
 
+def _record(d, sub):
+    """-> (events, links, whether it is a prompt of yours, whether it can be what started this subagent)"""
+    t, msg = epoch(d.get('timestamp')), d['message']
+    c = msg.get('content')
+    if t is None:
+        raise ValueError
+    if d['type'] == 'assistant':
+        events, links = [(t, 'm', key('m', msg.get('id') or d.get('uuid') or t))], []
+        for b in c if isinstance(c, list) else []:
+            if isinstance(b, dict) and b.get('type') == 'tool_use':
+                name, inp = str(b.get('name') or ''), b.get('input')
+                events.append((t, kind(name, inp), key('c', b.get('id') or (d.get('uuid'), name))))
+                if name == 'SendMessage' and not sub and isinstance(inp, dict):
+                    links.append((t, '', str(inp.get('to') or inp.get('recipient') or '')))
+        return events, links, 0, False
+    origin = d.get('origin') if isinstance(d.get('origin'), dict) else {}
+    u, p = (t, 'm', key('m', d.get('uuid') or t)), key('p', d.get('uuid') or t)
+    if origin.get('kind') == 'peer':
+        return [u, (t, 'peer', p)], [] if sub else [(t, 'from:', str(origin.get('from') or ''))], 0, False
+    if sub:
+        return [u, (t, 'start', p)], [], 0, True
+    if d.get('isMeta') or d.get('isCompactSummary') or d.get('isSidechain') or d.get('promptSource') == 'system':
+        return [], [], 0, False
+    if not _text(c).lstrip().startswith('<') or _text(c).startswith('<command-'):
+        return [u, (t, 'typed', p)], [], 1, False
+    return [], [], 0, False
+
+
 def read(ref, path, state):
     state = dict(state or {})
-    it, more, pos = lines(path, state)
+    it, more, pos = files.lines(path, state)
     if not more:
         state = {}
     sub, cwd, prompts = _sub(path), state.get('cwd', ''), state.get('prompts', 0)
@@ -58,42 +78,19 @@ def read(ref, path, state):
             continue
         try:
             d = json.loads(line)
-            what = d.get('type')
-            if what not in ('user', 'assistant'):
+            if d.get('type') not in ('user', 'assistant'):
                 continue
-            t, msg = epoch(d.get('timestamp')), d['message']
-            c = msg.get('content')
-            if t is None:
-                raise ValueError
+            new, to, mine, begun = _record(d, sub)
+            cwd = cwd or text(d.get('cwd'))
         except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
-            skipped += 1
+            skipped += 1                     # the whole record, or none of it
             continue
-        cwd = cwd or d.get('cwd') or ''
-        if what == 'assistant':
-            events.append((t, 'm', key('m', msg.get('id') or d.get('uuid') or t)))
-            for b in c if isinstance(c, list) else []:
-                if isinstance(b, dict) and b.get('type') == 'tool_use':
-                    name, inp = str(b.get('name') or ''), b.get('input')
-                    events.append((t, kind(name, inp), key('c', b.get('id') or (d.get('uuid'), name))))
-                    if name == 'SendMessage' and not sub and isinstance(inp, dict):
-                        links.append((t, f"{inp.get('to') or inp.get('recipient') or ''}"))
-            continue
-        origin = d.get('origin') if isinstance(d.get('origin'), dict) else {}
-        k, u = origin.get('kind'), key('m', d.get('uuid') or t)
-        if k == 'peer':
-            events += [(t, 'm', u), (t, 'peer', key('p', d.get('uuid') or t))]
-            if not sub:
-                links.append((t, 'from:' + str(origin.get('from') or '')))
-        elif sub:
-            events.append((t, 'm', u))
-            if not started:
-                events.append((t, 'start', key('p', d.get('uuid') or t)))
-            started = True
-        elif d.get('isMeta') or d.get('isCompactSummary') or d.get('isSidechain') or d.get('promptSource') == 'system':
-            continue
-        elif not _text(c).lstrip().startswith('<') or _text(c).startswith('<command-'):
-            events += [(t, 'm', u), (t, 'typed', key('p', d.get('uuid') or t))]
-            prompts += 1
+        if begun and started:
+            new = [e for e in new if e[1] != 'start']
+        events += new
+        links += to
+        prompts += mine
+        started = started or begun
     base = os.path.basename(path)[:-6]
     alias = [base, base[6:]] if base.startswith('agent-') else [base]
     state.update(pos, cwd=cwd, prompts=prompts, started=started)

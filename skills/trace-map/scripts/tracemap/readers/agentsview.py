@@ -2,10 +2,10 @@
 
 It deletes and re-inserts a session's rows when it parses the session again, so row ids do not show what is new.
 A changed session is recounted from half an hour before its last known message, and recounted whole if the totals disagree."""
-import os, sqlite3
+import os, pathlib, sqlite3
 
 from ..kinds import kind
-from . import Batch, Session, epoch
+from . import Batch, Session, epoch, text
 
 NAME = 'agentsview'
 OLDEST = '2000'      # started_at of the oldest session to read
@@ -15,7 +15,8 @@ _open = {}
 def _db(path):
     path = os.path.expanduser(path)
     if path not in _open:
-        _open[path] = sqlite3.connect(f'file:{path}?mode=ro', uri=True, timeout=20)
+        _open[path] = sqlite3.connect(pathlib.Path(path).absolute().as_uri() + '?mode=ro', uri=True, timeout=20)
+        _open[path].text_factory = lambda b: b.decode('utf-8', 'replace')
         _open[path].execute('pragma cache_size=-20000')
     return _open[path]
 
@@ -74,4 +75,4 @@ def read(ref, path, state):
     times = [e[0] for e in events if e[1] == 'm']
     cut = max(since, (max(times) - 1800) // 900 * 900) if times else since
     state = dict(cut=cut, before=total - sum(t >= cut for t in times))
-    return Batch(Session(ref, cwd, machine, sub, umc, [ref]), events, [], since or None, state, 0)
+    return Batch(Session(ref, text(cwd), machine, sub, umc, [ref]), events, [], since or None, state, 0)

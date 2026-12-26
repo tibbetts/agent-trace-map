@@ -1,14 +1,20 @@
 """The command line. python3 trace_map.py --help"""
-import argparse, json, os, sys, threading, time
+import argparse, json, os, sqlite3, sys, threading, time
 
 from . import build, serve
 from .readers import claude, codex
 from .setup import HOME, Setup, check, load
-from .store import open_store, progress, update
+from .share import Share, visible
+from .store import forget, open_store, progress, update
 
 DATA = os.path.join(os.environ.get('XDG_CACHE_HOME') or os.path.join(HOME, '.cache'), 'trace-map')
 WHY = {'NoZstd': 'are compressed, and need Python 3.14 or the zstd program to read', 'PermissionError': 'could not be opened',
-       'FileNotFoundError': 'disappeared while reading', 'OSError': 'are damaged'}
+       'FileNotFoundError': 'disappeared while reading', 'OSError': 'are damaged', 'NotAFile': 'are not files (a broken link, for example)'}
+
+
+def plain(text):
+    """For the terminal: a folder's name may hold control codes."""
+    return ''.join(c if c.isprintable() else '?' for c in text)
 
 
 def folders(args, config):
@@ -27,20 +33,24 @@ def collect(args, setup, quiet=False):
     db = open_store(os.path.join(args.data, 'store.db'))
     where = folders(args, setup.config)
     if args.fresh:
-        for t in ('ses', 'alias', 'cnt', 'ev', 'seen', 'link', 'node', 'meta'):
-            db.execute(f'delete from {t}')
+        forget(db)
     full = lambda p: os.path.abspath(os.path.expanduser(p))
     now, had = {f'{k} {full(p)}' for k, v in where.items() for p in v}, db.execute("select v from meta where k='folders'").fetchone()
     gone = set(json.loads(had[0])) - now if had else set()
     if gone:                             # never drop counts on our own: their logs may be gone by now
-        sys.exit('The counts in ' + args.data + ' also came from other folders:\n  ' + '\n  '.join(sorted(gone))
+        sys.exit('The counts in ' + args.data + ' also came from other folders:\n  ' + '\n  '.join(map(plain, sorted(gone)))
                  + '\nGive those folders too, or use another --data folder, or start again with --fresh.')
     kinds = json.dumps(setup.config.get('kinds', {}), sort_keys=True)
     was = db.execute("select v from meta where k='kinds'").fetchone()
     if was and was[0] != kinds and not quiet:
         progress('The "kinds" setting changed. Calls counted before keep their old kind, unless you use --fresh.')
     db.executemany('insert or replace into meta values(?,?)', [('folders', json.dumps(sorted(now))), ('kinds', kinds)])
-    r = update(db, setup, where, time.time(), (lambda t: None) if quiet else progress)
+    try:
+        r = update(db, setup, where, time.time(), (lambda t: None) if quiet else progress)
+    except sqlite3.DatabaseError as e:
+        if 'agentsview' not in where:
+            raise
+        sys.exit(f'The agentsview database could not be read: {e}')
     db.commit()
     return db, where, r
 
@@ -69,6 +79,18 @@ def tell(db, r, where):
     return out
 
 
+def say_names(page, args):
+    """Say which names the finished page shows."""
+    if not args.share:
+        print(f"It shows {len({n['t'] for n in page['nodes'] if 'named' in n}):,} real names. To let someone else see it, use --share.")
+        return
+    seen = visible(page)
+    for name in args.show:
+        if name.split(' / ')[-1] not in seen:
+            progress(f'Nothing is called {plain(name)}, so --show did nothing for it. Worktrees and subagent types need their full name: "project / worktree / type".')
+    print('Names that can be seen: ' + (', '.join(map(plain, seen)) or 'none') + '. Activity times and counts can be seen too.')
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog='trace_map.py', description='Draw your coding agents and the kinds of tool call they make, from the traces on this computer. Nothing is sent anywhere.')
     common = argparse.ArgumentParser(add_help=False)
@@ -76,15 +98,16 @@ def main(argv=None):
     common.add_argument('--codex', action='append', metavar='FOLDER', help='a Codex folder (default ~/.codex/sessions); may be repeated')
     common.add_argument('--agentsview', action='append', metavar='FILE', help='an agentsview database, if you use that program')
     common.add_argument('--config', metavar='FILE', help='settings (default: config.json in the data folder)')
-    common.add_argument('--adapter', metavar='FILE', help='a Python file of yours with a class Mine(Setup): see docs/adapters.md')
+    common.add_argument('--adapter', metavar='FILE', help='a Python file of yours with a class Mine(Setup): see references/adapters.md')
     common.add_argument('--data', default=DATA, metavar='FOLDER', help=f'where counts are kept between runs (default {DATA.replace(HOME, "~")})')
     common.add_argument('--fresh', action='store_true', help='forget the stored counts and places, and read everything again. Sessions whose logs are gone are lost')
-    common.add_argument('--share', action='store_true', help='hide every project, worktree, subagent and group name, except those given with --show')
-    common.add_argument('--show', action='append', default=[], metavar='NAME', help='with --share: a name that may be shown; may be repeated')
+    share = argparse.ArgumentParser(add_help=False)
+    share.add_argument('--share', action='store_true', help='hide every project, worktree, subagent and group name, except those given with --show')
+    share.add_argument('--show', action='append', default=[], metavar='NAME', help='with --share: a project or group that may be named, or a worktree or subagent type as "project / worktree / type"; may be repeated')
     sub = p.add_subparsers(dest='cmd', required=True)
-    c = sub.add_parser('html', parents=[common], help='write one HTML file that works on its own')
-    c.add_argument('-o', '--output', default='trace-map.html')
-    c = sub.add_parser('serve', parents=[common], help='serve a page on this computer that refreshes itself')
+    c = sub.add_parser('html', parents=[common, share], help='write one HTML file that works on its own')
+    c.add_argument('-o', '--output', help='default: trace-map.html, or trace-map-share.html with --share')
+    c = sub.add_parser('serve', parents=[common, share], help='serve a page on this computer that refreshes itself')
     c.add_argument('--port', type=int, default=0, help='default: any free port')
     c.add_argument('--every', type=float, default=15, metavar='MINUTES')
     sub.add_parser('projects', parents=[common], help='list the projects found, with the group and name each one gets')
@@ -106,15 +129,18 @@ def main(argv=None):
     wrong = check(config)
     if wrong:
         sys.exit('The settings file has a mistake: ' + wrong)
+    if args.cmd == 'html' and not args.output:
+        args.output = 'trace-map-share.html' if args.share else 'trace-map.html'
     if args.cmd == 'html' and not os.path.isdir(os.path.dirname(os.path.abspath(args.output))):
         sys.exit(f'There is no folder {os.path.dirname(args.output)}')
     os.umask(0o077)                      # what we write is for this user only
     setup = adapter(args.adapter)(config) if args.adapter else Setup(config)
-    if args.show and not args.share:
+    if args.cmd != 'projects' and args.show and not args.share:
         sys.exit('--show only means something together with --share.')
-    if args.share:
-        setup.share_safe(args.show)
+    hide = Share(args.show) if args.cmd != 'projects' and args.share else None
     os.makedirs(args.data, mode=0o700, exist_ok=True)
+    if os.path.abspath(args.data) == os.path.abspath(DATA):
+        os.chmod(DATA, 0o700)            # ours alone, even if something else made it. Another folder may have other uses
     db, where, report = collect(args, setup)
     for line in tell(db, report, where):
         progress(line)
@@ -128,29 +154,23 @@ def main(argv=None):
         names = {g['k']: g['name'] for g in setup.groups()}
         print(f'{"name":32} {"group":24} {"sessions":>8} {"subagents":>9} {"worktrees":>9} {"messages":>9}')
         for proj, wt, n, s, m in rows:
-            print(f'{setup.label((proj, "", ""))[0][:32]:32} {names[setup.group(proj)][:24]:24} {n:8,} {s:9,} {max(0, wt):9,} {m or 0:9,}')
+            print(f'{plain(setup.label((proj, "", ""))[0])[:32]:32} {plain(names[setup.group(proj)])[:24]:24} {n:8,} {s:9,} {max(0, wt):9,} {m or 0:9,}')
         return 0
     if args.cmd == 'html':
-        page, lapses = build.build(db, setup, time.time())
+        page, lapses = build.build(db, setup, time.time(), hide)
         db.commit()
-        for name in sorted(setup.show - {n['t'] for n in page['nodes']} - {g['name'] for g in page['groups']}):
-            progress(f'No project or group is called {name}, so --show {name} did nothing.')
         with open(args.output, 'w', encoding='utf-8') as f:
             f.write(serve.one_file(page, lapses))
-        shown = sorted({n['t'] for n in page['nodes'] if 'named' in n})
-        if args.share:
-            shown = sorted({*shown, *(g['name'] for g in page['groups'] if g['name'] in setup.show)})
-            print('Names that can be seen: ' + (', '.join(shown) or 'none') + '. Activity times and counts are still in the file.')
-        else:
-            print(f'It shows {len(shown):,} real names. To send it to someone else, use --share.')
+        say_names(page, args)
         return 0
 
-    page, lapses = build.build(db, setup, time.time())
+    page, lapses = build.build(db, setup, time.time(), hide)
     db.commit()
     db.close()
-    serve.publish(args.data, page, lapses)
+    say_names(page, args)
+    pages = serve.files(page, lapses)    # in memory: another run on the same data folder must not change what this one shows
     try:
-        web = serve.server(args.data, args.port)
+        web = serve.server(pages, args.port)
     except OSError as e:
         sys.exit(f'Port {args.port} cannot be used: {e.strerror}')
 
@@ -159,15 +179,15 @@ def main(argv=None):
             time.sleep(max(1, args.every) * 60)
             try:
                 db, _, _ = collect(args, setup, quiet=True)
-                serve.publish(args.data, *build.build(db, setup, time.time()))
+                pages.update(serve.files(*build.build(db, setup, time.time(), hide)))
                 db.commit()
                 db.close()
-            except Exception as e:
+            except (Exception, SystemExit) as e:
                 progress(f'{time.strftime("%H:%M")} refresh failed: {type(e).__name__}')
-                serve.failed(args.data)
+                pages.update(serve.status(False))
     args.fresh = False
     threading.Thread(target=refresh, daemon=True).start()
-    print(f'Open http://127.0.0.1:{web.server_address[1]}/  It refreshes every {args.every:g} minutes. Stop with Ctrl-C.', flush=True)
+    print(f'Open http://127.0.0.1:{web.server_address[1]}/  It refreshes every {args.every:g} minutes. Other accounts on this computer can open it too. Stop with Ctrl-C.', flush=True)
     try:
         web.serve_forever()
     except KeyboardInterrupt:

@@ -1,7 +1,8 @@
-import json, os, sys, tempfile, unittest
+import json, os, subprocess, sys, tempfile, unittest
 from datetime import datetime, timezone
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPT = os.path.join(ROOT, 'skills/trace-map/scripts/trace_map.py')
 sys.path.insert(0, os.path.join(ROOT, 'skills/trace-map/scripts'))
 from tracemap import build, store          # noqa: E402
 from tracemap.setup import Setup           # noqa: E402
@@ -32,6 +33,17 @@ class Case(unittest.TestCase):
         os.utime(path, (NOW, os.path.getmtime(path)))
         return path
 
+    def read(self, name):
+        with open(os.path.join(self.dir, name), encoding='utf-8') as f:
+            return f.read()
+
+    def run_(self, *a, timeout=60):
+        return subprocess.run([sys.executable, SCRIPT, *a], capture_output=True, text=True, cwd=self.dir, timeout=timeout)
+
+    def page(self, name):
+        """The data inside a written HTML file: {name of a data file: its content}"""
+        return json.loads(self.read(name).split('id="saved">')[1].split('</script>')[0])
+
     def update(self, now=NOW, **folders):
         r = store.update(self.db, self.setup_, folders or {'claude': [self.dir + '/c'], 'codex': [self.dir + '/x']}, now)
         self.assertNotIn('KeyError', r['unread'])
@@ -40,8 +52,8 @@ class Case(unittest.TestCase):
     def total(self, kind):
         return self.db.execute('select sum(n) from cnt where kind=?', (kind,)).fetchone()[0] or 0
 
-    def build(self, now=NOW):
-        return build.build(self.db, self.setup_, now)
+    def build(self, now=NOW, share=None):
+        return build.build(self.db, self.setup_, now, share)
 
 
 # --- made-up Claude Code records ---

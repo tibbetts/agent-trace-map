@@ -1,6 +1,6 @@
 # How the logs are read
 
-Each reader turns one kind of log into sessions and events: a message, a prompt you typed, a message from another agent, or a tool call of some kind. To add one, write a module with `find(folders)` and `read(...)` like those in [`readers/`](../skills/trace-map/scripts/tracemap/readers), and add it to `READERS` in `store.py`.
+Each reader turns one kind of log into sessions and events: a message, a prompt you typed, a message from another agent, or a tool call of some kind. To add one, write a module with `find(folders)` and `read(...)` like those in [`readers/`](../scripts/tracemap/readers), and add it to `READERS` in `store.py`.
 
 ## Claude Code
 
@@ -19,6 +19,10 @@ Files: `<folder>/YYYY/MM/DD/rollout-*.jsonl`, and `.jsonl.zst` once Codex has co
 ## agentsview
 
 If you use agentsview, `--agentsview FILE` reads its database, read-only. Do not also give the folders that it already covers, or sessions will count twice.
+
+## Files that are not logs
+
+Only regular files are read, each once, even if several links lead to it. Links to nothing, named pipes and files that cannot be read are skipped, counted and reported. So is a single record with an impossible folder or time.
 
 ## Refreshing
 

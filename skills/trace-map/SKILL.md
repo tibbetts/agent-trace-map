@@ -5,7 +5,7 @@ description: Use when someone wants to see, chart, replay or share what their co
 
 # trace-map
 
-Draws one picture from the session logs on this computer: the person at the top, their agents as circles in the middle, the kinds of tool call at the bottom, plus a time lapse. The result holds counts and names only. Prompts, commands, paths and tool output never go in, and nothing is sent anywhere.
+Draws one picture from the session logs on this computer: the person at the top, their agents as circles in the middle, the kinds of tool call at the bottom, plus a time lapse. The result holds names, counts and times only. Prompts, commands, paths and tool output never go in, and nothing is sent anywhere.
 
 Run the script with `python3` (3.9 or later, nothing to install). `SCRIPT` is `scripts/trace_map.py` in this skill's folder.
 
@@ -17,7 +17,7 @@ Decide first who will see it. For anyone but the person themselves, make only th
 2. If the names or groups are poor, write `config.json` in the data folder, `~/.cache/trace-map/` (below). Propose groups from the folder names; ask only if you cannot tell.
 3. Make the picture:
    - one file: `python3 SCRIPT html -o trace-map.html`
-   - a page that refreshes itself, on this computer only: `python3 SCRIPT serve`
+   - a page that refreshes itself: `python3 SCRIPT serve`. Other computers cannot reach it, but other accounts on this one can. If someone else uses this computer, say so, and use the file or `serve --share`
 4. Open the page and look at it, if you can. Then pass on the path or address, and any sessions the script says it skipped and why.
 
 The page can show the last 15 minutes, hour, day or all time, filter by group, zoom, show details for a circle, and replay the last day, the last week or everything.
@@ -30,10 +30,10 @@ Use share-safe mode, which hides project, worktree, subagent and group names:
 
 `python3 SCRIPT html --share --show NAME --show "GROUP NAME" -o trace-map-share.html`
 
-It also replaces the title and the person's name with neutral words. `--show` keeps exactly that name visible. A project's worktrees and subagent types stay hidden unless named too. Give only names the person has said may be shown; with no answer, show none.
+It also replaces the title and the person's name with neutral words. `--show` takes one project or group name and makes just that visible, wherever a project or group has it. A project's worktrees and subagent types stay hidden unless named in full: `--show "orchard-api / fix-login"`, `--show "orchard-api / reviewer"`. Give only names the person has said may be shown; with no answer, show none.
 
 Before they send it, tell them:
-- which names are visible, as the script lists them, and to look at the page themselves;
+- which names are visible, as the script lists them from the finished file, and to look at the page themselves;
 - that the file still holds activity times, counts, and how many projects and agents there are, so other work can be seen to exist. To leave projects out altogether, put them under `ignore` in the settings.
 
 If they want a still image, take a screenshot of the share-safe page.
@@ -65,4 +65,4 @@ All optional:
 | No sessions found | Give the folders: `--claude FOLDER`, `--codex FOLDER` (each may be repeated) |
 | Compressed sessions skipped | Needs Python 3.14 or later, or the `zstd` program |
 | It says the counts came from other folders | Give all the folders, or another `--data`. `--fresh` starts again, but loses sessions whose logs have been deleted: ask first |
-| Logs in another format, or live status from another program | `docs/adapters.md` and `docs/readers.md` in the trace-map repository |
+| Logs in another format, or live status from another program | Read `references/adapters.md` (connect another program) or `references/readers.md` (log formats), in this skill's folder |

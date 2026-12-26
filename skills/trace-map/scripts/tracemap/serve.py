@@ -1,5 +1,5 @@
 """Page server: a short fixed list of files on 127.0.0.1, nothing else."""
-import gzip, hashlib, json, os, time
+import gzip, hashlib, json, os, tempfile, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .setup import Setup
@@ -9,30 +9,44 @@ JS, JSON = 'text/javascript; charset=utf-8', 'application/json'
 CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'"
 
 
-def write(folder, name, obj):
-    """Replace a file in one step, so that a page never reads half of it."""
-    tmp = os.path.join(folder, name + '.tmp')
-    with open(tmp, 'w') as f:
-        json.dump(obj, f, separators=(',', ':'))
-    os.replace(tmp, os.path.join(folder, name))
+def files(page, lapses):
+    """{name: text} of everything a page asks for."""
+    pack = lambda o: json.dumps(o, separators=(',', ':')).encode()
+    return {'map.json': pack(page), **{f'lapse-{n}.json': pack(l) for n, l in lapses.items()}, **status(True)}
+
+
+def status(ok):
+    # The page gets only the fact and the time: an error message could contain a name or a path.
+    return {'status.json': json.dumps(dict(ok=ok, at=int(time.time()))).encode()}
+
+
+def write(folder, data):
+    """For a setup that collects in one program and serves in another. Each file is replaced in one step, so that a page never
+    reads half of it. The folder must belong to one setup: whoever writes last decides what is served."""
+    for name, body in data.items():
+        fd, tmp = tempfile.mkstemp(dir=folder, prefix=name + '.')      # a new file that only this user can read
+        try:
+            with os.fdopen(fd, 'wb') as f:
+                f.write(body)
+            os.replace(tmp, os.path.join(folder, name))
+        except BaseException:
+            os.unlink(tmp)
+            raise
 
 
 def publish(folder, page, lapses):
-    write(folder, 'map.json', page)
-    for name, lapse in lapses.items():
-        write(folder, f'lapse-{name}.json', lapse)
-    write(folder, 'status.json', dict(ok=True, at=int(time.time())))
+    write(folder, files(page, lapses))
 
 
 def failed(folder):
-    # The page gets only the fact and the time: an error message could contain a name or a path.
-    write(folder, 'status.json', dict(ok=False, at=int(time.time())))
+    write(folder, status(False))
 
 
-def handler(folder, hosts=()):
+def handler(source, hosts=()):
+    """source: a folder that publish() writes to, or a dict from files(), which may be replaced while running."""
     files = {'/': (os.path.join(WEB, 'index.html'), 'text/html; charset=utf-8'), '/style.css': (os.path.join(WEB, 'style.css'), 'text/css; charset=utf-8'),
              **{f'/{n}': (os.path.join(WEB, n), JS) for n in ('app.js', 'logic.js')},
-             **{f'/{n}': (os.path.join(folder, n), JSON) for n in ('map.json', 'status.json', 'lapse-24h.json', 'lapse-7d.json', 'lapse-all.json')}}
+             **{f'/{n}': (n, JSON) for n in ('map.json', 'status.json', 'lapse-24h.json', 'lapse-7d.json', 'lapse-all.json')}}
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version, timeout = 'HTTP/1.1', 60
@@ -43,9 +57,12 @@ def handler(folder, hosts=()):
             if host not in ('127.0.0.1', 'localhost') and not host.endswith(tuple(hosts) or ('\0',)):
                 return self.reply(403, b'', 'text/plain')       # another website pointing its own name at this address
             try:
-                with open(f[0], 'rb') as page:
-                    body = page.read()
-            except (OSError, TypeError):
+                if f[1] == JSON and isinstance(source, dict):
+                    body = source[f[0]]
+                else:
+                    with open(os.path.join(source, f[0]) if f[1] == JSON else f[0], 'rb') as page:
+                        body = page.read()
+            except (OSError, TypeError, KeyError):
                 body = None
             if body is None:
                 return self.reply(404, b'not found', 'text/plain')
@@ -76,9 +93,9 @@ def handler(folder, hosts=()):
     return Handler
 
 
-def server(folder, port, hosts=()):
+def server(source, port, hosts=()):
     ThreadingHTTPServer.daemon_threads = True
-    return ThreadingHTTPServer(('127.0.0.1', port), handler(folder, hosts))
+    return ThreadingHTTPServer(('127.0.0.1', port), handler(source, hosts))
 
 
 def one_file(page, lapses):

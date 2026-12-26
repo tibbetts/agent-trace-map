@@ -6,8 +6,8 @@ A picture of what your coding agents are doing, made from the Claude Code and Co
 
 You are at the top, your agents are the circles, and the kinds of tool call they make are at the bottom. Pick a period, a group or one agent, or play the whole history as a time lapse.
 
-- Runs on your computer and makes no network requests. The live page listens on 127.0.0.1 only.
-- The result holds names, times and counts. Prompts, commands, file paths and tool output never go into it.
+- Runs on your computer and makes no network requests. The live page listens on 127.0.0.1 only, so other computers cannot open it. Other accounts on the same computer can.
+- The result holds names, times and counts: the names of projects, worktrees, subagent types and groups. A group is named after a parent folder unless you choose the groups. Prompts, commands, file paths and tool output never go into it.
 - Needs Python 3.9 or later and nothing else. Made for macOS and Linux.
 
 ## Try it with made-up data
@@ -36,13 +36,13 @@ For Claude Code: `mkdir -p ~/.claude/skills && cp -R skills/trace-map ~/.claude/
 
 ## Before you share a picture
 
-The normal picture shows the names of your projects, worktrees and subagents. For other people, use:
+The normal picture shows the names of your projects, worktrees, subagent types and groups, and parent folders are among the group names. For other people, use:
 
 ```sh
 python3 skills/trace-map/scripts/trace_map.py html --share --show orchard-api -o share.html
 ```
 
-`--share` hides every name except those you give with `--show`. A project's worktrees and subagent types stay hidden unless you name them too. The script lists the names that can be seen. Look at the page before you send it. It still shows when agents were active, how much they did, and how many there are.
+`--share` hides every name except those you give with `--show`. Places, colors and order say nothing about the hidden names. `--show docs` shows a project or group called docs, and nothing else with that name. For a worktree or subagent type give the full name, such as `--show "orchard-api / fix-login"`. The script reads the finished file and lists the names that can be seen. Look at the page before you send it. It still shows when agents were active, how much they did, and how many there are.
 
 ## Settings
 
@@ -57,11 +57,11 @@ Put them in `config.json` in the data folder, or give a file with `--config`. Th
 | `skip_single_prompt` | `true` leaves out sessions with a single prompt, such as scripted runs |
 | `title`, `person` | Words on the page |
 | `folders` | `{"claude": [...], "codex": [...]}` |
-| `kinds` | Your own commands that start or message agents: see [adapters](docs/adapters.md#kinds-of-tool-call) |
+| `kinds` | Your own commands that start or message agents: see [adapters](skills/trace-map/references/adapters.md#kinds-of-tool-call) |
 
 ## What it reads and keeps
 
-It opens the session files read-only. It uses folder names, times, tool names and shell commands, to sort calls into kinds. Between runs it keeps counts and times, folder paths, and the ids of sessions, records and subagents in `~/.cache/trace-map/`, in files only you can read. It keeps no text from your sessions. Do not share that folder; delete it to forget everything.
+It opens the session files read-only. It uses folder names, times, tool names and shell commands, to sort calls into kinds. Between runs it keeps counts and times, folder paths, the ids of sessions and digests of record ids in `~/.cache/trace-map/`, in files only you can read. It keeps no text from your sessions. Do not share that folder; delete it to forget everything.
 
 ## Known limits
 
@@ -72,7 +72,7 @@ It opens the session files read-only. It uses folder names, times, tool names an
 - Claude Code deletes old sessions after a while. Sessions already counted stay in the picture until you use `--fresh`, which cannot bring them back.
 - With hundreds of agents, the smaller names appear only when you zoom in.
 
-More: [connect other sources](docs/adapters.md), [how the logs are read](docs/readers.md).
+More: [connect other sources](skills/trace-map/references/adapters.md), [how the logs are read](skills/trace-map/references/readers.md).
 
 ## Tests
 
@@ -83,4 +83,4 @@ node --test tests/logic.test.mjs
 
 ## Credit
 
-The layout is inspired by a figure from [METR](https://metr.org), used under CC BY.
+The layout is inspired by the figure "Over a thousand agent ensembles directly worked on METR's investigation" in [METR's assessment of 22 December 2026](https://metr.org/blog/2026-12-22-anthropic-alignment-assessment/). The drawing and the code here are our own.

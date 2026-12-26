@@ -1,12 +1,10 @@
-import json, math, os, subprocess, sys, threading, unittest, urllib.error, urllib.request
+import json, math, os, threading, unittest, urllib.error, urllib.request
 
-from helpers import NOW, ROOT, SECRET, Case, call, user
+from helpers import NOW, SECRET, Case, call, user
 from tracemap import build, serve, setup
 from tracemap.kinds import KINDS, configure, kind
 from tracemap.sample import write_sample
-from tracemap.setup import PERSON, Setup
-
-SCRIPT = os.path.join(ROOT, 'skills/trace-map/scripts/trace_map.py')
+from tracemap.setup import folder_name, PERSON, Setup
 
 
 class Picture(Case):
@@ -101,6 +99,12 @@ class Finding(Case):
 
     def test_prompts_and_login_names_never_become_names(self):
         s = Setup()
+        U = '/mnt/c/' + 'Users'
+        for c in ('/home/pat/Documents/Codex/2030-01-02-why-does-my-knee-hurt', '/home/pat/Documents/Codex/2030-01-02-why/sub', U + '/pat/Documents/Codex/2030-01-02 why'):
+            self.assertTrue(s.place(c)[0].endswith('/Codex'), c)
+        for c in (U + '/Pat', U[4:] + '/Pat', '/Volumes/Backup' + U[6:] + '/pat', '/media/x/disk/home/pat', '/var/home/pat', '/home/pat', '/root'):
+            self.assertEqual(folder_name(c), 'home folder', c)
+            self.assertEqual(folder_name(c + '/app', parent=True), '~/app')
         ps = [s.place(c)[0] for c in ('/home/pat/Documents/Codex/2030-01-02/why-does-my-knee-hurt', '/home/pat/Documents/Codex/2030-01-03/x/y', '/tmp/a/b', '/private/var/folders/q',
                                       '/home/pat', '/home/pat/app', '/home/pat/work/app', '/home/pat/other')]
         self.assertEqual(len(set(ps)), 6)
@@ -159,23 +163,6 @@ class Privacy(Case):
         for word in (SECRET, 'git push', '/home/pat', 'pat/'):
             self.assertNotIn(word, html)
 
-    def test_share_hides_every_name_but_those_allowed(self):
-        self.fill()
-        ids = {n['i'] for n in self.build()[0]['nodes']}
-        self.setup_.person, self.setup_.title, self.setup_.machines = 'Patricia', 'Agents at Acme', {'local': 'pats-laptop'}
-        self.setup_.share_safe(['kite'])
-        page, lapses = self.build()
-        self.check_shape(page, lapses)
-        html = serve.one_file(page, lapses)
-        for word in ('Patricia', 'Acme', 'pats-laptop', 'clientx', 'dealname', 'zebraproj', 'oak', 'leafname', 'legal-helper', 'quietfolder', '/home/pat', SECRET):
-            self.assertNotIn(word, html)
-        self.assertEqual({n['t'] for n in page['nodes']}, {'kite', 'Project', 'Worktree', 'Subagent'})
-        self.assertEqual([n['t'] for n in page['nodes'] if 'named' in n], ['kite'])
-        for show, seen in ((['oak'], set()), (['dealname'], {'dealname'}), (['leafname'], {'leafname'})):      # each name is allowed by itself
-            self.setup_.share_safe(show)
-            self.assertEqual({n['t'] for n in self.build()[0]['nodes'] if 'named' in n}, seen)
-        self.assertFalse(ids & {n['i'] for n in page['nodes']})
-
     def test_names_cannot_break_out_of_the_page(self):
         self.write('c/p/s.jsonl', [call(1, NOW - 60, cwd='/w/<script>alert(1)</script>')])
         self.update()
@@ -185,7 +172,10 @@ class Privacy(Case):
         self.fill()
         html = serve.one_file(*self.build())
         import re
-        self.assertEqual(re.findall(r'(?:src|href)="(?!data:)[^"]+"|@import|url\((?!data:)', html), [])
+        links = re.findall(r'<a href="(https://[^"]+)"', html)          # these load nothing until someone clicks them
+        self.assertEqual([u.split('/')[2] for u in links], ['metr.org'])
+        html = html.replace(links[0], '#')
+        self.assertEqual(re.findall(r'(?:src|href)="(?!data:)[^"]+"|@import|url\((?!data:)', html), ['href="#"'])
         self.assertEqual({u for u in re.findall(r'https?://[^\s"\'<>)]+', html)}, {'http://www.w3.org/2000/svg'})
 
     def test_server_gives_only_its_files(self):
@@ -228,9 +218,6 @@ class Kinds(unittest.TestCase):
 
 
 class CommandLine(Case):
-    def run_(self, *a):
-        return subprocess.run([sys.executable, SCRIPT, *a], capture_output=True, text=True, cwd=self.dir)
-
     def test_whole_run(self):
         self.assertEqual(self.run_('sample', 'arch', '--sessions', '40').returncode, 0)
         where = ['--claude', 'arch/claude', '--codex', 'arch/codex', '--data', 'data']
@@ -240,7 +227,7 @@ class CommandLine(Case):
         self.assertIn('0 were new', self.run_('projects', *where).stderr)
         r = self.run_('html', '--share', *where, '-o', 'share.html')
         self.assertIn('Names that can be seen: none', r.stdout)
-        self.assertNotIn('orchard', open(self.dir + '/share.html').read())
+        self.assertNotIn('orchard', self.read('share.html'))
         self.assertEqual(os.stat(self.dir + '/data/store.db').st_mode & 0o77, 0)
 
     def test_adapter_file(self):
@@ -249,7 +236,7 @@ class CommandLine(Case):
             f.write("from tracemap.setup import Setup\nclass Mine(Setup):\n    title = 'Seen by my adapter'\n")
         r = self.run_('html', '--claude', 'arch/claude', '--data', 'data', '--adapter', 'mine.py', '-o', 'o.html')
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn('Seen by my adapter', open(self.dir + '/o.html').read())
+        self.assertIn('Seen by my adapter', self.read('o.html'))
 
     def test_a_wrong_folder_does_not_lose_history(self):
         self.run_('sample', 'arch', '--sessions', '10')

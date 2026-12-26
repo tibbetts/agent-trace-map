@@ -1,21 +1,22 @@
 """Sort one tool call into a kind. Reads the call's input, returns only the kind."""
 import json, re
 
-_P = r'(?:^|[;&|(\n`{]|\$\(|\bdo\b|\bthen\b|\belse\b|\bcmd["\']?\s*:\s*["\'`])\s*(?:[A-Z_]+=\S*\s+)*(?:(?:sudo|time|nohup|exec|command|env|%WRAP%timeout\s+\S+|uv run(?: --\S+(?: \S+)?)*|npx|pnpm exec|poetry run)\s+)*(?:\S*/)?'
+_P = r'(?:^|[;&|(\n`{]|\$\(|\bdo\b|\bthen\b|\belse\b|\bcmd["\']?\s*:\s*["\'`])\s*(?:[A-Z_]{1,60}=\S{0,400}\s+){0,40}(?:(?:sudo|time|nohup|exec|command|env|%WRAP%timeout\s+\S{1,400}|uv run(?: --\S{1,400}(?: (?!--)\S{1,400})?){0,40}|npx|pnpm exec|poetry run)\s+){0,6}(?:\S{0,400}/)?'
 END = r'(?=[\s\x22\x27\x60;)&|]|$)'
+# Every repeat has a limit: a pattern without one can take minutes on a long or odd command.
 # First match wins: a command that does several things counts once, under the more specific kind.
 _RULES = [
     ('agents', _P + r'(?:%AGENTS%)' + END),
-    ('tests', _P + r'(?:pytest|py\.test|cargo|vitest|jest|tsc|ruff|mypy|eslint|playwright|make|just|lake|go|swift|xcodebuild|tox)' + END + r'|\b(?:python3?|uv run)\b[^\n;&|]*-m (?:pytest|unittest)|\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:test|build|lint|typecheck|check|e2e)|\btest/run\b'),
-    ('data', _P + r'(?:psql|sqlite3|duckdb|pg_dump|pg_restore)' + END + r'|docker exec[^\n;|]*psql'),
+    ('tests', _P + r'(?:pytest|py\.test|cargo|vitest|jest|tsc|ruff|mypy|eslint|playwright|make|just|lake|go|swift|xcodebuild|tox)' + END + r'|\b(?:python3?|uv run)\b[^\n;&|]{0,400}-m (?:pytest|unittest)|\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:test|build|lint|typecheck|check|e2e)|\btest/run\b'),
+    ('data', _P + r'(?:psql|sqlite3|duckdb|pg_dump|pg_restore)' + END + r'|docker exec[^\n;|]{0,400}psql'),
     ('data', _P + r'(?:ssh|scp|rsync|docker|orb|vercel|aws|gcloud|kubectl|fly|tailscale|launchctl|systemctl)' + END),
     ('git', _P + r'(?:git|gh)' + END),
-    ('web', r'node_repl__js|playwright\.|\"search_query\"|^\W*\"open\"|ref_id|\"image_query\"|web__run|' + _P + r'(?:curl|wget)' + END),
-    ('edit', r'\bcat\s*>>?\s*\S+\s*<<|<<-?\s*[\'"]?\w+[\'"]?\s*>>?\s*\S|\bsed\s+-i|\btee\s+\S|apply_patch|Begin Patch|\bperl\s+-\w*i'),
+    ('web', r'node_repl__js|playwright\.|\"search_query\"|^\W{0,40}\"open\"|ref_id|\"image_query\"|web__run|' + _P + r'(?:curl|wget)' + END),
+    ('edit', r'\bcat\s*>>?\s*\S{1,400}\s*<<|<<-?\s*[\'"]?\w{1,100}[\'"]?\s*>>?\s*\S|\bsed\s+-i|\btee\s+\S|apply_patch|Begin Patch|\bperl\s+-\w*i'),
     ('scripts', _P + r'(?:python3?(?:\.\d+)?|node|deno|bun|tsx|ruby|perl|bash|sh|zsh|uv|npm|pnpm|lean|\.venv\S*)' + END),
     ('read', _P + r'(?:cat|ls|grep|rg|find|sed|head|tail|wc|awk|nl|jq|diff|stat|du|df|tree|file|cut|sort|less|echo|printf|cd|test|pwd|ps|which|md5|shasum)' + END),
 ]
-RULES, TALK = [], ()
+RULES, TALK, BLANK = [], (), re.compile(r'\s+')
 
 
 def configure(commands=(), wrappers=(), tools=()):
@@ -54,7 +55,7 @@ def shell_kind(raw):
         except (TypeError, ValueError, RecursionError):
             raw = raw or ''
     t = _text(raw)
-    t = t.replace('\\n', '\n')[:6000]
+    t = BLANK.sub(lambda m: '\n' if '\n' in m.group() else ' ', t.replace('\\n', '\n')[:6000])
     if 'write_stdin' in t and 'exec_command' not in t:
         return 'other'
     return next((k for k, r in RULES if r.search(t)), 'other')

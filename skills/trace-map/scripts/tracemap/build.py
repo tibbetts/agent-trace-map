@@ -98,28 +98,32 @@ def radius(deg, scale):
     return max(3.2, min(90, scale * math.sqrt(deg)))
 
 
+def scale_for(deg):
+    s = 72 / math.sqrt(max(deg.values(), default=0) or 1)
+    if len(deg) < 4:
+        s *= .6
+    while sum((radius(d, s) + 9) ** 2 for d in sorted(deg.values())) > .3 * RX * RY and s > .01:
+        s *= .93                    # many agents: smaller circles, so they fit
+    return s
+
+
 def scale_of(db, deg):
     row = db.execute("select v from meta where k='scale'").fetchone()
     if row:
         return float(row[0])
-    s = 72 / math.sqrt(max(deg.values(), default=0) or 1)
-    if len(deg) < 4:
-        s *= .6
-    while sum((radius(d, s) + 9) ** 2 for d in deg.values()) > .3 * RX * RY and s > .01:
-        s *= .93                    # many agents: smaller circles, so they fit
+    s = scale_for(deg)
     db.execute("insert into meta values('scale',?)", (s,))
     return s
 
 
-def settle(db, setup, lead, R):
-    """Give every new agent a private id and a free place near its project. Existing ones never move."""
-    pos = {i: (pub, x, y) for i, pub, x, y in db.execute('select id,pub,x,y from node')}
+def arrange(keys, lead, R, home, pos, rng):
+    """Give each agent in keys that has no place in pos a free one near its project. Those that have one never move.
+    keys: in an order that says nothing about names, because it decides places. rng: chance, for the same reason."""
     first = not pos
     team = defaultdict(float)       # room that an agent's workers and subagents will need around it
-    for k, l in lead.items():
-        if l:
-            team[lead.get(l) or l] += (2 * R[k] + 9) ** 2
-    ids = {k: node_id(k) for k in R}
+    for k in keys:
+        if lead[k]:
+            team[lead.get(lead[k]) or lead[k]] += (2 * R[k] + 9) ** 2
     grid, cell, all_ = defaultdict(list), 60, []
 
     def put(k, x, y, r):
@@ -128,21 +132,21 @@ def settle(db, setup, lead, R):
             for j in range(int((y - r - 90) // cell), int((y + r + 90) // cell) + 1):
                 grid[i, j].append((x, y, r, k))
     reserve = {}
-    for k in R:
+    for k in keys:
         if first and not lead[k]:
             reserve[k] = R[k] + (math.sqrt(R[k] ** 2 + team[k] * .42) - R[k])
-        if ids[k] in pos:
-            put(k, *pos[ids[k]][1:], R[k])
+        if k in pos:
+            put(k, *pos[k], R[k])
     depth = lambda k: 0 if not lead[k] else 1 + depth(lead[k])
-    for k in sorted((k for k in R if ids[k] not in pos), key=lambda k: (depth(k), -reserve.get(k, R[k]), ids[k])):
+    for k in sorted((k for k in keys if k not in pos), key=lambda k: (depth(k), -reserve.get(k, R[k]))):
         r, l = reserve.get(k, R[k]), lead[k]
         if l:
-            _, ox, oy = pos[ids[l]]
+            ox, oy = pos[l]
             r0, pad = R[l] + R[k] + 8, 5
         else:
-            hx, hy = setup.home(setup.group(k[0]))
+            hx, hy = home(k)
             ox, oy, r0, pad = CX + hx, CY + hy, 0, 20
-        turn = random.Random(ids[k]).random() * 6.3
+        turn = rng.random() * math.tau
         x, y, kin = ox, oy, {k, l, lead.get(l)}
         # With its team's room first; if the picture is too full for that, just the circle itself.
         for r, gap, tries in ((r, 2.4 if l else 6, 20000), (R[k], 6, 30000)):
@@ -157,19 +161,35 @@ def settle(db, setup, lead, R):
             else:
                 continue
             break
-        # Random, not a hash of the name: a hash could be matched against guessed names.
-        pos[ids[k]] = (secrets.token_hex(4), x, y)
-        db.execute('insert into node values(?,?,?,?)', (ids[k], *pos[ids[k]]))
+        pos[k] = (x, y)
         put(k, x, y, r)
-    return {k: pos[i] for k, i in ids.items()}
+
+
+def settle(db, setup, lead, R):
+    """-> {agent: (page id, x, y)}. Ids and places are kept in the store, so nothing moves between runs."""
+    stored = {i: (pub, x, y) for i, pub, x, y in db.execute('select id,pub,x,y from node')}
+    ids = {k: node_id(k) for k in R}
+    pos = {k: stored[i][1:] for k, i in ids.items() if i in stored}
+    keys = sorted(R, key=ids.get)
+    random.SystemRandom().shuffle(keys)
+    arrange(keys, lead, R, lambda k: setup.home(setup.group(k[0])), pos, random.SystemRandom())
+    for k in keys:
+        if ids[k] not in stored:    # a random id, not a hash of the name: a hash could be matched against guessed names
+            stored[ids[k]] = (secrets.token_hex(4), *pos[k])
+            db.execute('insert into node values(?,?,?,?)', (ids[k], *stored[ids[k]]))
+    return {k: stored[i] for k, i in ids.items()}
 
 
 def tools_only(c):
     return {k: c[k] for k in KINDS if c.get(k)}
 
 
-def build(db, setup, now, lapse=True):
-    """-> (what the page draws, {name: time lapse})"""
+def _numbers(pic, counts, project):
+    return sorted((pic.facts[k]['last'], sorted(counts[k].items())) for k in pic.facts if k[0] == project)
+
+
+def build(db, setup, now, share=None):
+    """-> (what the page draws, {name: time lapse}). share: a share.Share, to hide names in the finished result."""
     status, answered, _ = setup.status()
     pic = Picture(db, setup, now)
     for k, st in status.items():        # open, but nothing recorded yet
@@ -182,7 +202,7 @@ def build(db, setup, now, lapse=True):
     size = defaultdict(int)
     for k in pic.known:
         size[k[0]] += counts[k]['m']
-    setup.prepare(dict(size))
+    setup.prepare(dict(sorted(size.items(), key=lambda p: (_numbers(pic, counts, p[0]), p[0]))))      # equal sizes: ordered by other numbers, the name last
     deg = {k: counts[k]['rich'] for k in pic.known}
     for (a, b), n in edges.items():
         deg[a] += n
@@ -190,7 +210,7 @@ def build(db, setup, now, lapse=True):
     sc = scale_of(db, deg)
     R = {k: radius(d, sc) for k, d in deg.items()}
     pos = settle(db, setup, pic.lead, R)
-    pub = {k: secrets.token_hex(4) if setup.share else pos[k][0] for k in pos}     # a shared picture gets ids of its own
+    pub = {k: p[0] for k, p in pos.items()}
     nodes, newest = [], defaultdict(int)
     for k, d in pic.facts.items():
         text, named = setup.label(k)
@@ -218,9 +238,13 @@ def build(db, setup, now, lapse=True):
         for (a, b), n in e.items():
             lines[a, b][w] = n
     out = dict(v=2, collected=int(now), start=int(pic.start), title=setup.title, person=setup.person, notes=setup.notes, groups=setup.groups(), nodes=nodes,
-               edges=sorted(([pub[a], pub[b], c] for (a, b), c in lines.items()), key=lambda e: e[:2]),
+               edges=sorted(([*sorted((pub[a], pub[b])), c] for (a, b), c in lines.items()), key=lambda e: e[:2]),
                machines={m: dict(name=n, live=answered.get(m), newest=newest[m]) for m, n in setup.machines.items()}, problems=list(setup.problems()))
-    return out, lapses(pic, pub) if lapse else {}
+    films = lapses(pic, pub)
+    if not share:
+        return out, films
+    full = lambda k: ' / '.join(setup.label(q)[0] for q in dict.fromkeys([(k[0], '', ''), (k[0], k[1], ''), k]))
+    return share(out, films, {pub[k]: ('Subagent' if k[2] else 'Worktree' if k[1] else 'Project', full(k)) for k in pic.facts})
 
 
 def steps(name, start, now):
@@ -267,5 +291,5 @@ def lapses(pic, pub):
         out[name] = dict(v=2, collected=int(pic.now), size=size, t=t, ids=[pub[k] for k in ids], kinds=list(KINDS),
                          born=[max(0, bisect.bisect_right(t, first[k]) - 1) for k in ids],
                          f=[sorted([at[k], c['m'], c['rich'], *flat(c)] for k, c in f.items() if k in at) for f in F],
-                         e=[sorted([at[a], at[b], n] for (a, b), n in e.items() if a in at and b in at) for e in E])
+                         e=[sorted([*sorted((at[a], at[b])), n] for (a, b), n in e.items() if a in at and b in at) for e in E])
     return out

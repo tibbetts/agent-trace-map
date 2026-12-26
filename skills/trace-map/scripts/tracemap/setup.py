@@ -1,13 +1,14 @@
-"""How trace-map finds agents, names them and groups them. Subclass Setup to change any of it (docs/adapters.md)."""
+"""How trace-map finds agents, names them and groups them. Subclass Setup to change any of it (references/adapters.md)."""
 import fnmatch, json, os, re
 
 HOME = os.path.expanduser('~')
 COLORS = ['#cfa82a', '#6336a6', '#3b82dc', '#da6240', '#2f8f9d', '#9a9a9a']
 LIGHT = {'#cfa82a'}                      # needs dark text on it
 HOMES = [(-340, 70), (330, -130), (-30, -150), (110, 320), (430, 300), (-260, -260)]
-CHAT = re.compile(r'^(.*/Codex)/\d{4}-\d\d-\d\d(?:/|$)')      # the Codex app names a chat's folder after its prompt, so never show it
+CHAT = re.compile(r'^(.*/Codex)/\d{4}-\d\d-\d\d(?:[^0-9/][^/]*)?(?:/|$)')      # the Codex app names a chat's folder after its prompt, so never show it
 TEMP = re.compile(r'^(?:/private)?/(?:tmp|var/folders|var/tmp)(?:/|$)')
-USER = re.compile(r'^(?:/Users|/home)/[^/]+$|^/root$')               # its name is a person's login name
+# Folders named after a person's login, also as another system's disk shows them (/mnt/c/Users/...).
+USER = re.compile(r'^(?:/mnt/[a-z]|/[a-z]|/var|/usr|/export|/System/Volumes/Data|/(?:media|run/media|mnt|Volumes)/[^/]+(?:/[^/]+)?)?/(?:Users|home)/[^/]+$|^/root$', re.I)
 NESTED = re.compile(r'^(.*?)/(?:\.[\w-]+/)?\.?worktrees/([^/]+)')
 
 
@@ -37,14 +38,7 @@ class Setup:
         for k in ('title', 'person', 'subagents'):
             if self.config.get(k):
                 setattr(self, k, self.config[k])
-        self.share, self.show = False, set()
         self._groups, self._of, self._text, self._git = [], {}, {}, {}
-
-    def share_safe(self, show=()):
-        """Hide every name that is not itself in show."""
-        self.share, self.show = True, set(show)
-        self.title, self.person, self.notes = "What one person's coding agents are doing", 'The person', Setup.notes
-        self.machines = {k: 'this computer' if len(self.machines) == 1 else f'computer {i}' for i, k in enumerate(self.machines, 1)}
 
     # --- finding agents ---
     def place(self, cwd, machine='local'):
@@ -73,8 +67,8 @@ class Setup:
                 break
             if os.path.isfile(git):      # a linked worktree says where its main repository is
                 try:
-                    with open(git) as f:
-                        m = re.match(r'gitdir: (.*)/\.git/worktrees/([^/\n]+)', f.read())
+                    with open(git, errors='replace') as f:
+                        m = re.match(r'gitdir: (.*)/\.git/worktrees/([^/\n]+)', f.read(8192))
                 except OSError:
                     m = None
                 if m:
@@ -114,7 +108,7 @@ class Setup:
             for p in ps:
                 here = folder_name(p, parent=len(ps) > 1 and folder_name(p) == os.path.basename(p))
                 self._text[p] = given.get(p, given.get(here, given.get(n, here)))
-        order = sorted(sizes, key=lambda p: (-sizes[p], p))
+        order = sorted(sizes, key=lambda p: -sizes[p])      # equal sizes stay in the order given, which does not come from names
         buckets, left = [], list(order)      # (name, projects, color)
 
         def take(name, projects, color=None):
@@ -141,8 +135,7 @@ class Setup:
         self._groups, self._of = [], {}
         for i, (name, projects, color) in enumerate(buckets):
             color = color or COLORS[i % 5]
-            hide = self.share and name not in self.show and name != 'Other projects'
-            self._groups.append(dict(k=f'g{i}', name=f'Group {i + 1}' if hide else name, color=color, light=color in LIGHT))
+            self._groups.append(dict(k=f'g{i}', name=name, color=color, light=color in LIGHT))
             self._of.update(dict.fromkeys(projects, f'g{i}'))
 
     def groups(self):
@@ -158,14 +151,11 @@ class Setup:
         return HOMES[i % len(HOMES)]
 
     def label(self, key):
-        """-> (text, whether it is a real name). Every name that leaves passes through here."""
+        """-> (text, whether it is a real name). Share-safe mode hides names later, whatever this gives."""
         project, worker, sub = key
-        text = sub or worker or self._text[project]
-        if self.share and text not in self.show:
-            return ('Subagent' if sub else 'Worktree' if worker else 'Project'), False
-        return text, True
+        return sub or worker or self._text[project], True
 
-    # --- other sources: see docs/adapters.md ---
+    # --- other sources: see references/adapters.md ---
     def machine(self, name):
         """A reader's machine name -> a key of self.machines."""
         return 'local'
@@ -180,7 +170,7 @@ class Setup:
         return []
 
     def problems(self):
-        """Sentences for the page to show, such as a source that could not be read. They must not name anything private."""
+        """Sentences for the page to show, such as a source that could not be read. Share-safe mode replaces them with one fixed sentence."""
         return []
 
 
