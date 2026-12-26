@@ -171,6 +171,9 @@ class Privacy(Case):
             self.assertNotIn(word, html)
         self.assertEqual({n['t'] for n in page['nodes']}, {'kite', 'Project', 'Worktree', 'Subagent'})
         self.assertEqual([n['t'] for n in page['nodes'] if 'named' in n], ['kite'])
+        for show, seen in ((['oak'], set()), (['dealname'], {'dealname'}), (['leafname'], {'leafname'})):      # each name is allowed by itself
+            self.setup_.share_safe(show)
+            self.assertEqual({n['t'] for n in self.build()[0]['nodes'] if 'named' in n}, seen)
         self.assertFalse(ids & {n['i'] for n in page['nodes']})
 
     def test_names_cannot_break_out_of_the_page(self):
@@ -233,10 +236,10 @@ class CommandLine(Case):
         where = ['--claude', 'arch/claude', '--codex', 'arch/codex', '--data', 'data']
         r = self.run_('html', *where, '-o', 'out.html')
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn('Look at the names', r.stdout)
+        self.assertIn('use --share', r.stdout)
         self.assertIn('0 were new', self.run_('projects', *where).stderr)
         r = self.run_('html', '--share', *where, '-o', 'share.html')
-        self.assertIn('No agent shows a real name', r.stdout)
+        self.assertIn('Names that can be seen: none', r.stdout)
         self.assertNotIn('orchard', open(self.dir + '/share.html').read())
         self.assertEqual(os.stat(self.dir + '/data/store.db').st_mode & 0o77, 0)
 

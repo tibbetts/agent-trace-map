@@ -41,7 +41,7 @@ class Setup:
         self._groups, self._of, self._text, self._git = [], {}, {}, {}
 
     def share_safe(self, show=()):
-        """Hide every name except the projects and groups in show."""
+        """Hide every name that is not itself in show."""
         self.share, self.show = True, set(show)
         self.title, self.person, self.notes = "What one person's coding agents are doing", 'The person', Setup.notes
         self.machines = {k: 'this computer' if len(self.machines) == 1 else f'computer {i}' for i, k in enumerate(self.machines, 1)}
@@ -160,9 +160,10 @@ class Setup:
     def label(self, key):
         """-> (text, whether it is a real name). Every name that leaves passes through here."""
         project, worker, sub = key
-        if self.share and not ({self._text[project], project} & self.show):
+        text = sub or worker or self._text[project]
+        if self.share and text not in self.show:
             return ('Subagent' if sub else 'Worktree' if worker else 'Project'), False
-        return sub or worker or self._text[project], True
+        return text, True
 
     # --- other sources: see docs/adapters.md ---
     def machine(self, name):

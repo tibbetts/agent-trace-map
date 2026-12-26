@@ -42,7 +42,7 @@ The normal picture shows the names of your projects, worktrees and subagents. Fo
 python3 skills/trace-map/scripts/trace_map.py html --share --show orchard-api -o share.html
 ```
 
-`--share` hides every name except those you give with `--show`. Showing a project also shows its worktrees and subagent types. Look at the page before you send it. It still shows when agents were active, how much they did, and how many there are.
+`--share` hides every name except those you give with `--show`. A project's worktrees and subagent types stay hidden unless you name them too. The script lists the names that can be seen. Look at the page before you send it. It still shows when agents were active, how much they did, and how many there are.
 
 ## Settings
 

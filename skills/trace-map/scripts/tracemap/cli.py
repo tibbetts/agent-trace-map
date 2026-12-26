@@ -79,8 +79,8 @@ def main(argv=None):
     common.add_argument('--adapter', metavar='FILE', help='a Python file of yours with a class Mine(Setup): see docs/adapters.md')
     common.add_argument('--data', default=DATA, metavar='FOLDER', help=f'where counts are kept between runs (default {DATA.replace(HOME, "~")})')
     common.add_argument('--fresh', action='store_true', help='forget the stored counts and places, and read everything again. Sessions whose logs are gone are lost')
-    common.add_argument('--share', action='store_true', help='hide every project, subagent and group name, except those given with --show')
-    common.add_argument('--show', action='append', default=[], metavar='NAME', help='with --share: a project or group whose name may be shown')
+    common.add_argument('--share', action='store_true', help='hide every project, worktree, subagent and group name, except those given with --show')
+    common.add_argument('--show', action='append', default=[], metavar='NAME', help='with --share: a name that may be shown; may be repeated')
     sub = p.add_subparsers(dest='cmd', required=True)
     c = sub.add_parser('html', parents=[common], help='write one HTML file that works on its own')
     c.add_argument('-o', '--output', default='trace-map.html')
@@ -137,10 +137,12 @@ def main(argv=None):
             progress(f'No project or group is called {name}, so --show {name} did nothing.')
         with open(args.output, 'w', encoding='utf-8') as f:
             f.write(serve.one_file(page, lapses))
-        named = sum('named' in n for n in page['nodes'])
-        print(f'Wrote {os.path.abspath(args.output)} with {len(page["nodes"]):,} agents.')
-        print(f'{named:,} of them show a real name. Look at the names and groups before you share the file.' if named
-              else 'No agent shows a real name. Activity times and counts are still in the file.')
+        shown = sorted({n['t'] for n in page['nodes'] if 'named' in n})
+        if args.share:
+            shown = sorted({*shown, *(g['name'] for g in page['groups'] if g['name'] in setup.show)})
+            print('Names that can be seen: ' + (', '.join(shown) or 'none') + '. Activity times and counts are still in the file.')
+        else:
+            print(f'It shows {len(shown):,} real names. To send it to someone else, use --share.')
         return 0
 
     page, lapses = build.build(db, setup, time.time())

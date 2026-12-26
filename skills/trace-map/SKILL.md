@@ -30,11 +30,13 @@ Use share-safe mode, which hides project, worktree, subagent and group names:
 
 `python3 SCRIPT html --share --show NAME --show "GROUP NAME" -o trace-map-share.html`
 
-It also replaces the title and the person's name with neutral words. `--show` keeps a name visible, for that project's worktrees and subagents too. Give only names the person has said may be shown; with no answer, show none.
+It also replaces the title and the person's name with neutral words. `--show` keeps exactly that name visible. A project's worktrees and subagent types stay hidden unless named too. Give only names the person has said may be shown; with no answer, show none.
 
 Before they send it, tell them:
-- which names are visible (list them), and to look at the page themselves;
-- that the file still holds activity times, counts, and how many projects and agents there are.
+- which names are visible, as the script lists them, and to look at the page themselves;
+- that the file still holds activity times, counts, and how many projects and agents there are, so other work can be seen to exist. To leave projects out altogether, put them under `ignore` in the settings.
+
+If they want a still image, take a screenshot of the share-safe page.
 
 Leave sending or uploading to them, and send only the HTML file: the data folder holds real folder paths.
 
