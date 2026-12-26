@@ -132,6 +132,18 @@ class Codex(Case):
         self.assertEqual(page['edges'][0][2]['all'], 3)
 
 
+    def test_mark_without_a_copy_means_nothing(self):
+        """Without the parent's header there is no copied history, and Codex sets the mark to the length of the file."""
+        recs = [item(A, 'session_meta', id='bbb', session_id='aaa', parent_thread_id='aaa', cwd='/w/app', source={'subagent': {'thread_spawn': {}}}, subagent_history_start_ordinal=3),
+                item(A + 1, type='message', role='user', content=[dict(text=SECRET)]),
+                item(A + 2, type='function_call', name='exec_command', arguments='{"cmd":"git log"}', call_id='k20')]
+        for i, r in enumerate(recs):
+            r['ordinal'] = i
+        self.write(self.ROOT, recs)
+        self.update()
+        self.assertEqual((self.total('git'), self.total('start')), (1, 1))
+
+
 class Agentsview(Case):
     def setUp(self):
         super().setUp()

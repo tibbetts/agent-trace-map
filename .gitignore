@@ -2,4 +2,4 @@ __pycache__/
 node_modules/
 *.log
 /data/
-/trace-map.html
+/*.html

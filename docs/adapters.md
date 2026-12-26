@@ -41,7 +41,7 @@ Status words are `working`, `blocked`, `done` and `idle`. When a machine did not
 
 ## Kinds of tool call
 
-Settings can add your own commands without an adapter:
+Settings can add your own commands without an adapter. Calls already counted keep their old kind unless you run once with `--fresh`.
 
 ```json
 {"kinds": {"commands": ["my-agent-runner"], "wrappers": ["careful\\s+\\d+"], "tools": ["my-chat"]}}

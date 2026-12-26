@@ -1,5 +1,5 @@
 """Shared by the readers of .jsonl traces: read what is new in a file, line by line, without holding it in memory."""
-import io, os, subprocess, sys
+import hashlib, os, subprocess, sys
 
 
 def stamp(path):
@@ -8,8 +8,9 @@ def stamp(path):
 
 
 def _mark(f, at):
-    f.seek(max(0, at - 64))
-    return f.read(min(64, at)).hex()
+    """Tells whether a file still has the same text before this point. A hash, so that no text is stored."""
+    f.seek(max(0, at - 4096))
+    return hashlib.sha256(f.read(min(4096, at))).hexdigest()[:16]
 
 
 def lines(path, state):

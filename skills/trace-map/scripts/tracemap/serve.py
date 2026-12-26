@@ -41,8 +41,9 @@ def handler(folder, hosts=()):
             if host not in ('127.0.0.1', 'localhost') and not host.endswith(tuple(hosts) or ('\0',)):
                 return self.reply(403, b'', 'text/plain')       # another website pointing its own name at this address
             try:
-                body = open(f[0], 'rb').read() if f else None
-            except OSError:
+                with open(f[0], 'rb') as page:
+                    body = page.read()
+            except (OSError, TypeError):
                 body = None
             if body is None:
                 return self.reply(404, b'not found', 'text/plain')

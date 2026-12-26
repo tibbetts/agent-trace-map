@@ -14,7 +14,7 @@ Files: `<folder>/<project>/<session>.jsonl`, with subagents in `<session>/subage
 
 Files: `<folder>/YYYY/MM/DD/rollout-*.jsonl`, and `.jsonl.zst` once Codex has compressed them. Reading compressed files needs Python 3.14 or the `zstd` program.
 
-- A subagent's file starts with a copy of its parent's history. The copy is left out.
+- Some subagent files start with a copy of the parent's history, marked by a second header. The copy is left out.
 
 ## agentsview
 

@@ -28,11 +28,11 @@ python3 skills/trace-map/scripts/trace_map.py html                 # writes trac
 python3 skills/trace-map/scripts/trace_map.py serve                # a live page that refreshes every 15 minutes
 ```
 
-It reads `~/.claude/projects` and `~/.codex/sessions`. For other folders use `--claude FOLDER` and `--codex FOLDER`; each may be repeated.
+It reads `~/.claude/projects` and `~/.codex/sessions`. For other folders use `--claude FOLDER` and `--codex FOLDER`; each may be repeated. They replace the defaults, so name every folder you want.
 
 ### As a skill
 
-Copy the folder `skills/trace-map` to `~/.claude/skills/` for Claude Code, or `~/.agents/skills/` for Codex. Then ask for "a map of what my agents have been doing".
+For Claude Code: `mkdir -p ~/.claude/skills && cp -R skills/trace-map ~/.claude/skills/`. For Codex, use `~/.agents/skills` instead. To update, delete the copy and copy it again. Then ask for "a map of what my agents have been doing".
 
 ## Before you share a picture
 
@@ -42,11 +42,11 @@ The normal picture shows the names of your projects, worktrees and subagents. Fo
 python3 skills/trace-map/scripts/trace_map.py html --share --show orchard-api -o share.html
 ```
 
-`--share` hides every name except those you give with `--show`. Look at the page before you send it. It still shows when agents were active, how much they did, and how many there are.
+`--share` hides every name except those you give with `--show`. Showing a project also shows its worktrees and subagent types. Look at the page before you send it. It still shows when agents were active, how much they did, and how many there are.
 
 ## Settings
 
-Put them in `~/.cache/trace-map/config.json`, or give a file with `--config`. All are optional.
+Put them in `config.json` in the data folder, or give a file with `--config`. The data folder is `~/.cache/trace-map/` unless you use `--data`. All settings are optional.
 
 | Setting | What it does |
 |---|---|
@@ -57,10 +57,11 @@ Put them in `~/.cache/trace-map/config.json`, or give a file with `--config`. Al
 | `skip_single_prompt` | `true` leaves out sessions with a single prompt, such as scripted runs |
 | `title`, `person` | Words on the page |
 | `folders` | `{"claude": [...], "codex": [...]}` |
+| `kinds` | Your own commands that start or message agents: see [adapters](docs/adapters.md#kinds-of-tool-call) |
 
 ## What it reads and keeps
 
-It opens the session files read-only. It uses folder names, times, tool names and the first words of shell commands, to sort calls into kinds. Between runs it keeps folder paths and counts in `~/.cache/trace-map/`, readable only by you. Delete that folder to forget them.
+It opens the session files read-only. It uses folder names, times, tool names and shell commands, to sort calls into kinds. Between runs it keeps counts and times, folder paths, and the ids of sessions, records and subagents in `~/.cache/trace-map/`, in files only you can read. It keeps no text from your sessions. Do not share that folder; delete it to forget everything.
 
 ## Known limits
 
@@ -68,7 +69,7 @@ It opens the session files read-only. It uses folder names, times, tool names an
 - "Working" means that something was recorded in the last 5 minutes. The logs do not say whether an agent is waiting for you.
 - Messages between agents are drawn only where the logs identify both sides.
 - Neither log format is documented as stable. Records it does not understand are skipped, and unreadable ones are counted and reported.
-- Claude Code deletes old sessions after a while. Sessions already counted stay in the picture until you use `--fresh`.
+- Claude Code deletes old sessions after a while. Sessions already counted stay in the picture until you use `--fresh`, which cannot bring them back.
 - With hundreds of agents, the smaller names appear only when you zoom in.
 
 More: [connect other sources](docs/adapters.md), [how the logs are read](docs/readers.md).

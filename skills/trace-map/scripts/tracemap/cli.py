@@ -1,9 +1,9 @@
 """The command line. python3 trace_map.py --help"""
-import argparse, os, sys, threading, time
+import argparse, json, os, sys, threading, time
 
 from . import build, serve
 from .readers import claude, codex
-from .setup import HOME, Setup, load
+from .setup import HOME, Setup, check, load
 from .store import open_store, progress, update
 
 DATA = os.path.join(os.environ.get('XDG_CACHE_HOME') or os.path.join(HOME, '.cache'), 'trace-map')
@@ -12,6 +12,9 @@ WHY = {'NoZstd': 'are compressed, and need Python 3.14 or the zstd program to re
 
 
 def folders(args, config):
+    for p in [p for v in (args.claude, args.codex, args.agentsview, *config.get('folders', {}).values()) for p in v or []]:
+        if not os.path.exists(os.path.expanduser(p)):
+            sys.exit(f'There is no {p}')
     given = {'claude': args.claude, 'codex': args.codex, 'agentsview': args.agentsview}
     conf = config.get('folders', {})
     if any(given.values()):
@@ -23,12 +26,20 @@ def collect(args, setup, quiet=False):
     """Read what is new and return (db, folders, report)."""
     db = open_store(os.path.join(args.data, 'store.db'))
     where = folders(args, setup.config)
-    where_now = repr(sorted((k, sorted(os.path.abspath(os.path.expanduser(p)) for p in v)) for k, v in where.items()))
-    old = db.execute("select v from meta where k='folders'").fetchone()
-    if args.fresh or (old and old[0] != where_now):      # other folders: start again rather than mix two archives
+    if args.fresh:
         for t in ('ses', 'alias', 'cnt', 'ev', 'seen', 'link', 'node', 'meta'):
             db.execute(f'delete from {t}')
-    db.execute("insert or replace into meta values('folders',?)", (where_now,))
+    full = lambda p: os.path.abspath(os.path.expanduser(p))
+    now, had = {f'{k} {full(p)}' for k, v in where.items() for p in v}, db.execute("select v from meta where k='folders'").fetchone()
+    gone = set(json.loads(had[0])) - now if had else set()
+    if gone:                             # never drop counts on our own: their logs may be gone by now
+        sys.exit('The counts in ' + args.data + ' also came from other folders:\n  ' + '\n  '.join(sorted(gone))
+                 + '\nGive those folders too, or use another --data folder, or start again with --fresh.')
+    kinds = json.dumps(setup.config.get('kinds', {}), sort_keys=True)
+    was = db.execute("select v from meta where k='kinds'").fetchone()
+    if was and was[0] != kinds and not quiet:
+        progress('The "kinds" setting changed. Calls counted before keep their old kind, unless you use --fresh.')
+    db.executemany('insert or replace into meta values(?,?)', [('folders', json.dumps(sorted(now))), ('kinds', kinds)])
     r = update(db, setup, where, time.time(), (lambda t: None) if quiet else progress)
     db.commit()
     return db, where, r
@@ -36,9 +47,13 @@ def collect(args, setup, quiet=False):
 
 def adapter(path):
     import importlib.util
+    if not os.path.isfile(path):
+        sys.exit(f'No adapter file at {path}')
     spec = importlib.util.spec_from_file_location('adapter', path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    if not hasattr(module, 'Mine'):
+        sys.exit(f'{path} has no class Mine')
     return module.Mine
 
 
@@ -57,13 +72,13 @@ def tell(db, r, where):
 def main(argv=None):
     p = argparse.ArgumentParser(prog='trace_map.py', description='Draw your coding agents and the kinds of tool call they make, from the traces on this computer. Nothing is sent anywhere.')
     common = argparse.ArgumentParser(add_help=False)
-    common.add_argument('--claude', action='append', metavar='FOLDER', help='a Claude Code folder (default ~/.claude/projects); may be repeated')
+    common.add_argument('--claude', action='append', metavar='FOLDER', help='a Claude Code folder (default ~/.claude/projects); may be repeated. Giving any folder replaces all the defaults')
     common.add_argument('--codex', action='append', metavar='FOLDER', help='a Codex folder (default ~/.codex/sessions); may be repeated')
     common.add_argument('--agentsview', action='append', metavar='FILE', help='an agentsview database, if you use that program')
     common.add_argument('--config', metavar='FILE', help='settings (default: config.json in the data folder)')
     common.add_argument('--adapter', metavar='FILE', help='a Python file of yours with a class Mine(Setup): see docs/adapters.md')
     common.add_argument('--data', default=DATA, metavar='FOLDER', help=f'where counts are kept between runs (default {DATA.replace(HOME, "~")})')
-    common.add_argument('--fresh', action='store_true', help='forget the stored counts and places, and read everything again')
+    common.add_argument('--fresh', action='store_true', help='forget the stored counts and places, and read everything again. Sessions whose logs are gone are lost')
     common.add_argument('--share', action='store_true', help='hide every project, subagent and group name, except those given with --show')
     common.add_argument('--show', action='append', default=[], metavar='NAME', help='with --share: a project or group whose name may be shown')
     sub = p.add_subparsers(dest='cmd', required=True)
@@ -88,6 +103,12 @@ def main(argv=None):
         sys.exit(f'The settings file is not valid JSON: {e}')
     if args.config and not os.path.exists(args.config):
         sys.exit(f'No settings file at {args.config}')
+    wrong = check(config)
+    if wrong:
+        sys.exit('The settings file has a mistake: ' + wrong)
+    if args.cmd == 'html' and not os.path.isdir(os.path.dirname(os.path.abspath(args.output))):
+        sys.exit(f'There is no folder {os.path.dirname(args.output)}')
+    os.umask(0o077)                      # what we write is for this user only
     setup = adapter(args.adapter)(config) if args.adapter else Setup(config)
     if args.show and not args.share:
         sys.exit('--show only means something together with --share.')
@@ -126,7 +147,10 @@ def main(argv=None):
     db.commit()
     db.close()
     serve.publish(args.data, page, lapses)
-    web = serve.server(args.data, args.port)
+    try:
+        web = serve.server(args.data, args.port)
+    except OSError as e:
+        sys.exit(f'Port {args.port} cannot be used: {e.strerror}')
 
     def refresh():
         while True:

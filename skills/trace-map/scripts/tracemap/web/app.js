@@ -295,7 +295,7 @@ async function load() {
       C = Object.fromEntries(m.groups.map(g => [g.k, g.color])); GROUPS = Object.fromEntries(m.groups.map(g => [g.k, g.name])); LIGHT = new Set(m.groups.filter(g => g.light).map(g => g.k));
       if (!(group in GROUPS)) group = null;
       document.title = $('title').textContent = m.title; $('from').textContent = `From ${new Date(m.start * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' })}`;
-      $('since').textContent = since(); $('to-person').textContent = `Messages to and from ${m.person === 'You' ? 'you' : m.person}`; $('notes').replaceChildren(...m.notes.map(t => h('p', { textContent: t })));
+      $('since').textContent = since(); $('to-person').textContent = `Messages to and from ${m.person.replace(/^(You$|The )/, w => w.toLowerCase())}`; $('notes').replaceChildren(...m.notes.map(t => h('p', { textContent: t })));
       document.body.classList.toggle('snapshot', !!m.snapshot); if (m.snapshot) $('live').textContent = 'Back to picture'; if (m.snapshot && first) { win = 'all'; buttons(); }
       groupButtons(); if (!sel) $('detail').hidden = true; }
   } catch (e) { reachable = false; if (saved) throw e; }

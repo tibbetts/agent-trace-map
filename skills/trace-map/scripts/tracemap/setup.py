@@ -43,8 +43,7 @@ class Setup:
     def share_safe(self, show=()):
         """Hide every name except the projects and groups in show."""
         self.share, self.show = True, set(show)
-        for k in ('title', 'person', 'notes'):
-            setattr(self, k, getattr(Setup, k))
+        self.title, self.person, self.notes = "What one person's coding agents are doing", 'The person', Setup.notes
         self.machines = {k: 'this computer' if len(self.machines) == 1 else f'computer {i}' for i, k in enumerate(self.machines, 1)}
 
     # --- finding agents ---
@@ -185,6 +184,39 @@ class Setup:
 
 
 PERSON = ('', '', '')
+
+
+def check(c):
+    """-> what is wrong with the settings, in words, or None. A single name where a list belongs is accepted."""
+    if not isinstance(c, dict):
+        return 'it must be an object, { ... }'
+    texts = lambda v: isinstance(v, list) and all(isinstance(x, str) for x in v)
+    kinds = dict(title=str, person=str, subagents=str, skip_single_prompt=bool, groups=dict, names=dict, folders=dict, kinds=dict, ignore=list)
+    if isinstance(c.get('ignore'), str):
+        c['ignore'] = [c['ignore']]
+    for k, v in c.items():
+        if k not in kinds:
+            return f'there is no setting "{k}". There are: {", ".join(sorted(kinds))}'
+        if not isinstance(v, kinds[k]):
+            return f'"{k}" must be ' + {str: 'text', bool: 'true or false', dict: 'an object, { ... }', list: 'a list, [ ... ]'}[kinds[k]]
+    if c.get('subagents', 'fold') not in ('fold', 'circles'):
+        return '"subagents" must be "fold" or "circles"'
+    if not texts(c.get('ignore', [])):
+        return '"ignore" must be a list of names'
+    if not texts(list(c.get('names', {}).values())):
+        return '"names" must give a text for each project'
+    for part in ('groups', 'folders', 'kinds'):
+        for name, v in c.get(part, {}).items():
+            if part != 'groups' and name not in {'folders': ('claude', 'codex', 'agentsview'), 'kinds': ('commands', 'wrappers', 'tools')}[part]:
+                return f'"{part}" has no "{name}"'
+            if isinstance(v, str):
+                v = c[part][name] = [v]
+            if part == 'groups' and isinstance(v, dict):
+                if set(v) - {'projects', 'color'} or not re.match(r'#[0-9a-fA-F]{6}$', str(v.get('color', '#000000'))):
+                    return f'group "{name}" may have "projects", a list, and "color", such as "#3b82dc"'
+                v = v.get('projects')
+            if not texts(v):
+                return f'"{name}" in "{part}" must be a list of names'
 
 
 def load(path):

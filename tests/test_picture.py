@@ -92,7 +92,7 @@ class Finding(Case):
         os.makedirs(tree + '/src')
         with open(tree + '/.git', 'w') as f:
             f.write(f'gitdir: {main}/.git/worktrees/app-fix\n')
-        old, setup.TEMP = setup.TEMP, setup.re.compile('^/tmp/')       # the test's own folder is a temporary one
+        old, setup.TEMP = setup.TEMP, setup.re.compile('^/nowhere/')       # the test's own folder is a temporary one
         self.addCleanup(setattr, setup, 'TEMP', old)
         s = Setup({'ignore': ['scratch*']})
         for cwd, want in {main: (main, ''), main + '/src/deep': (main, ''), tree + '/src': (main, 'app-fix'), '/gone/app/.claude/worktrees/x/src': ('/gone/app', 'x'),
@@ -248,10 +248,51 @@ class CommandLine(Case):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn('Seen by my adapter', open(self.dir + '/o.html').read())
 
+    def test_a_wrong_folder_does_not_lose_history(self):
+        self.run_('sample', 'arch', '--sessions', '10')
+        both = ['--claude', 'arch/claude', '--codex', 'arch/codex', '--data', 'data']
+        n = self.run_('projects', *both).stdout
+        for bad in (['--claude', 'arch/codex', '--data', 'data'], ['--claude', 'arch/claude', '--data', 'data'], ['--claude', 'nowhere', '--data', 'data']):
+            r = self.run_('projects', *bad)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertNotIn('Traceback', r.stderr)
+        os.rename(self.dir + '/arch/codex', self.dir + '/moved')
+        os.mkdir(self.dir + '/arch/codex')
+        self.assertEqual(self.run_('projects', *both).stdout, n)
+
+    def test_the_store_holds_no_text(self):
+        self.run_('sample', 'arch', '--sessions', '10')
+        self.run_('html', '--claude', 'arch/claude', '--codex', 'arch/codex', '--data', 'data')
+        import sqlite3
+        db = sqlite3.connect(self.dir + '/data/store.db')
+        self.addCleanup(db.close)
+        dump = '\n'.join(db.iterdump())
+        self.assertGreater(len(dump), 5000)
+        for word in ('ade-up output', 'Made up', 'made-up prompt', 'pytest', 'git status'):
+            self.assertNotIn(word, dump)
+            self.assertNotIn(word.encode()[:12].hex(), dump)
+
+    def test_mistakes_get_a_sentence(self):
+        self.run_('sample', 'arch', '--sessions', '10')
+        where = ['--claude', 'arch/claude', '--data', 'data']
+        for text in ('{"groups":["x"]}', '{"names":["x"]}', '{"groups":{"Work":{"project":[]}}}', '[]', '{"nmaes":{}}', '{"subagents":"folded"}', '{"groups":{"A":[1]}}', 'nope'):
+            with open(self.dir + '/c.json', 'w') as f:
+                f.write(text)
+            r = self.run_('projects', *where, '--config', 'c.json')
+            self.assertTrue(r.returncode and r.stderr.startswith('The settings file'), (text, r.stderr))
+        with open(self.dir + '/c.json', 'w') as f:
+            f.write('{"groups":{"Mine":"orchard-api"},"ignore":"tide*"}')
+        out = self.run_('projects', *where, '--config', 'c.json').stdout
+        self.assertRegex(out, 'orchard-api +Mine')
+        self.assertNotIn('tidepool', out)
+        for more in (['html', '-o', 'no/x.html'], ['html', '--adapter', 'none.py'], ['serve', '--port', '1']):
+            r = self.run_(more[0], *where, *more[1:])
+            self.assertTrue(r.returncode and 'Traceback' not in r.stderr, r.stderr)
+
     def test_nothing_found(self):
         r = self.run_('html', '--claude', 'nowhere', '--data', 'data')
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn('No sessions were found', r.stderr)
+        self.assertIn('There is no nowhere', r.stderr)
 
 
 if __name__ == '__main__':

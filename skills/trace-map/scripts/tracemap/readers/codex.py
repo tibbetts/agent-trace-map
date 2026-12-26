@@ -66,9 +66,11 @@ def read(ref, path, state):
             d = json.loads(line)
             what, p, t = d.get('type'), d.get('payload'), epoch(d.get('timestamp'))
             if what == 'session_meta':
-                if m is None:                # a second one describes the session this was copied from
+                if m is not None:            # a second one is the parent's: its history was copied in, up to the mark
+                    m['own'] = m['mark']
+                else:
                     m = dict(cwd=p.get('cwd') or '', sub=_sub(p), id=p.get('id'), root=p.get('session_id') or p.get('id'),
-                             path=p.get('agent_path'), own=p.get('subagent_history_start_ordinal') or 0)
+                             path=p.get('agent_path'), own=0, mark=p.get('subagent_history_start_ordinal') or 0)
                 continue
             if what != 'response_item':
                 continue
@@ -103,7 +105,7 @@ def read(ref, path, state):
                     started = True
         except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
             skipped += 1
-    m = m or dict(cwd='', sub='', id=None, root=None, path=None, own=0)
+    m = m or dict(cwd='', sub='', id=None, root=None, path=None, own=0, mark=0)
     alias = [x for x in (m['id'], m['path'] and f"{m['root']}:{m['path']}") if x]
     state.update(pos, meta=m, prompts=prompts, started=started)
     return Batch(Session(ref, m['cwd'], None, m['sub'], prompts, alias), events, links, 'add' if more else None, state, skipped)

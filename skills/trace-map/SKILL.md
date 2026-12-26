@@ -9,14 +9,20 @@ Draws one picture from the session logs on this computer: the person at the top,
 
 Run the script with `python3` (3.9 or later, nothing to install). `SCRIPT` is `scripts/trace_map.py` in this skill's folder.
 
+Decide first who will see it. For anyone but the person themselves, make only the share-safe file described under "If anyone else will see it".
+
 ## Steps
 
 1. List what is there: `python3 SCRIPT projects`. This prints each project's name, group and counts. The first run reads the whole archive, which can take a minute or more; later runs read only what is new.
-2. If the names or groups are poor, write `~/.cache/trace-map/config.json` (below). Propose groups from the folder names; ask only if you cannot tell.
+2. If the names or groups are poor, write `config.json` in the data folder, `~/.cache/trace-map/` (below). Propose groups from the folder names; ask only if you cannot tell.
 3. Make the picture:
    - one file: `python3 SCRIPT html -o trace-map.html`
    - a page that refreshes itself, on this computer only: `python3 SCRIPT serve`
-4. Pass on what the script reported: sessions it skipped and why, and the path or address.
+4. Open the page and look at it, if you can. Then pass on the path or address, and any sessions the script says it skipped and why.
+
+The page can show the last 15 minutes, hour, day or all time, filter by group, zoom, show details for a circle, and replay the last day, the last week or everything.
+
+Options for every command: `--claude FOLDER` and `--codex FOLDER` read other logs than `~/.claude/projects` and `~/.codex/sessions`; `--data FOLDER` moves the data folder; `--config FILE` uses other settings.
 
 ## If anyone else will see it
 
@@ -24,13 +30,13 @@ Use share-safe mode, which hides project, worktree, subagent and group names:
 
 `python3 SCRIPT html --share --show NAME --show "GROUP NAME" -o trace-map-share.html`
 
-`--show` keeps a name visible, for that project's worktrees and subagents too. Give only names the person has said may be shown; with no answer, show none.
+It also replaces the title and the person's name with neutral words. `--show` keeps a name visible, for that project's worktrees and subagents too. Give only names the person has said may be shown; with no answer, show none.
 
 Before they send it, tell them:
 - which names are visible (list them), and to look at the page themselves;
 - that the file still holds activity times, counts, and how many projects and agents there are.
 
-Leave sending or uploading to them.
+Leave sending or uploading to them, and send only the HTML file: the data folder holds real folder paths.
 
 ## Settings
 
@@ -56,5 +62,5 @@ All optional:
 |---|---|
 | No sessions found | Give the folders: `--claude FOLDER`, `--codex FOLDER` (each may be repeated) |
 | Compressed sessions skipped | Needs Python 3.14 or later, or the `zstd` program |
-| Counts look old or doubled | Run once with `--fresh`, which reads everything again and moves the circles |
+| It says the counts came from other folders | Give all the folders, or another `--data`. `--fresh` starts again, but loses sessions whose logs have been deleted: ask first |
 | Logs in another format, or live status from another program | `docs/adapters.md` and `docs/readers.md` in the trace-map repository |
