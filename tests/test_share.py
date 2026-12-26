@@ -118,18 +118,18 @@ class Hidden(Case):
     def test_only_allowed_names_are_seen(self):
         self.fill()
         ids = {n['i'] for n in self.build()[0]['nodes']}
-        for show, seen in {(): [], ('kite',): ['kite'], ('oak',): [], ('leafname',): [], ('oak / leafname',): ['leafname'], ('legal-helper',): [], ('dealname',): ['dealname'],
+        for show, seen in {(): [], ('kite',): ['kite'], ('oak',): [], ('leafname',): [], ('oak / leafname',): ['leafname'], ('dealname', 'dealname / legal-helper'): ['dealname', 'dealname / legal-helper'], ('legal-helper',): [], ('dealname',): ['dealname'],
                            ('dealname / legal-helper',): ['legal-helper'], ('clientx',): ['clientx'], ('kite', 'nosuch'): ['kite']}.items():
             page, lapses = self.build(share=Share(show))
             self.assertEqual(visible(page), seen, show)
             html = serve.one_file(page, lapses)
             for word in ('clientx', 'dealname', 'zebraproj', 'oak', 'leafname', 'legal-helper', 'quietfolder', '/home/pat', SECRET):
-                (self.assertIn if word in seen else self.assertNotIn)(word, html)
+                (self.assertIn if word in ' / '.join(seen).split(' / ') else self.assertNotIn)(word, html)
             self.assertFalse(ids & {n['i'] for n in page['nodes']})
         for share in (None, Share(['kite'])):
             page = self.build(share=share)[0]
             page['nodes'][0]['t'], page['groups'][0]['name'], page['problems'] = 'Leaky', 'Drip', ['Pat is out']
-            self.assertLessEqual({'Leaky', 'Drip', 'Pat is out'}, set(visible(page)))              # the list is read from the page itself
+            self.assertLessEqual({'Leaky', 'Drip', 'Pat is out'}, {x for name in visible(page) for x in name.split(' / ')})              # the list is read from the page itself
 
     def test_adapter_from_the_command_line(self):
         self.run_('sample', 'arch', '--sessions', '20')

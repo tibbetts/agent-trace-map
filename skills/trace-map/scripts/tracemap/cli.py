@@ -86,9 +86,9 @@ def say_names(page, args):
         return
     seen = visible(page)
     for name in args.show:
-        if name.split(' / ')[-1] not in seen:
+        if name.split(' / ')[-1] not in {s.split(' / ')[-1] for s in seen}:
             progress(f'Nothing is called {plain(name)}, so --show did nothing for it. Worktrees and subagent types need their full name: "project / worktree / type".')
-    print('Names that can be seen: ' + (', '.join(map(plain, seen)) or 'none') + '. Activity times and counts can be seen too.')
+    print('Names that can be seen: ' + (', '.join(map(plain, seen)) or 'none') + '. Activity times, counts and which projects are grouped together can be seen too.')
 
 
 def main(argv=None):
@@ -120,8 +120,11 @@ def main(argv=None):
         write_sample(args.folder, args.sessions)
         print(f'Made-up traces are in {args.folder}. Try: html --claude {args.folder}/claude --codex {args.folder}/codex --data {args.folder}/data')
         return 0
+    own = os.path.join(args.data, 'config.json')
+    if os.path.isfile(own) and os.stat(own).st_uid == os.getuid():
+        os.chmod(own, 0o600)             # it holds names
     try:
-        config = load(args.config or os.path.join(args.data, 'config.json'))
+        config = load(args.config or own)
     except ValueError as e:
         sys.exit(f'The settings file is not valid JSON: {e}')
     if args.config and not os.path.exists(args.config):

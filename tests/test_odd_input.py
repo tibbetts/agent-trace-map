@@ -111,8 +111,12 @@ class Files(Case):
         with open(self.dir + '/data/store.db', 'w'):
             pass
         os.chmod(self.dir + '/data/store.db', 0o644)
+        with open(self.dir + '/data/config.json', 'w') as f:
+            f.write('{}')
+        os.chmod(self.dir + '/data/config.json', 0o644)
         self.ends(1)
-        self.assertEqual(os.stat(self.dir + '/data/store.db').st_mode & 0o77, 0)
+        for name in ('store.db', 'config.json'):
+            self.assertEqual(os.stat(self.dir + '/data/' + name).st_mode & 0o77, 0, name)
 
     def test_writing_does_not_follow_a_link(self):
         from tracemap import serve

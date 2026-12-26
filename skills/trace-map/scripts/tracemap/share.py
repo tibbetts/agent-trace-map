@@ -107,6 +107,13 @@ class Share:
 
 
 def visible(page):
-    """Every name that can be read in a finished share-safe page."""
-    return sorted({t for t in [*(n['t'] for n in page['nodes']), *(g['name'] for g in page['groups']), *(m['name'] for m in page['machines'].values())] if not OURS.match(t)}
-                  | {t for t, ours in ((page['title'], TITLE), (page['person'], PERSON)) if t != ours} | {t for t in page['problems'] if t != PROBLEM})
+    """Every name that can be read in a finished share-safe page. A worktree or subagent type comes after the visible names it belongs to."""
+    nodes = {n['i']: n for n in page['nodes']}
+
+    def full(n):
+        up = nodes.get(n.get('lead'))
+        return (full(up) + ' / ' if up and not OURS.match(up['t']) else '') + n['t']
+    names = [full(n) for n in nodes.values() if not OURS.match(n['t'])]
+    names += [t for t in [*(g['name'] for g in page['groups']), *(m['name'] for m in page['machines'].values())] if not OURS.match(t)]
+    names += [t for t, ours in ((page['title'], TITLE), (page['person'], PERSON)) if t != ours] + [t for t in page['problems'] if t != PROBLEM]
+    return sorted(set(names))

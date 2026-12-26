@@ -17,7 +17,7 @@ Decide first who will see it. For anyone but the person themselves, make only th
 2. If the names or groups are poor, write `config.json` in the data folder, `~/.cache/trace-map/` (below). Propose groups from the folder names; ask only if you cannot tell.
 3. Make the picture:
    - one file: `python3 SCRIPT html -o trace-map.html`
-   - a page that refreshes itself: `python3 SCRIPT serve`. Other computers cannot reach it, but other accounts on this one can. If someone else uses this computer, say so, and use the file or `serve --share`
+   - a page that refreshes itself every 15 minutes: `python3 SCRIPT serve` (`--port N`, `--every MINUTES`). It runs until it is stopped, so start it in the background if it should stay open, and tell the person how to stop it. Other computers cannot reach it, but other accounts on this one can. If someone else uses this computer, say so, and use the file or `serve --share`
 4. Open the page and look at it, if you can. Then pass on the path or address, and any sessions the script says it skipped and why.
 
 The page can show the last 15 minutes, hour, day or all time, filter by group, zoom, show details for a circle, and replay the last day, the last week or everything.
@@ -32,9 +32,11 @@ Use share-safe mode, which hides project, worktree, subagent and group names:
 
 It also replaces the title and the person's name with neutral words. `--show` takes one project or group name and makes just that visible, wherever a project or group has it. A project's worktrees and subagent types stay hidden unless named in full: `--show "orchard-api / fix-login"`, `--show "orchard-api / reviewer"`. Give only names the person has said may be shown; with no answer, show none.
 
-Before they send it, tell them:
+`python3 SCRIPT serve --share --show NAME` takes the same options and gives a live page. It also shows when agents are working right now.
+
+Before they send it or leave it open, tell them:
 - which names are visible, as the script lists them from the finished file, and to look at the page themselves;
-- that the file still holds activity times, counts, and how many projects and agents there are, so other work can be seen to exist. To leave projects out altogether, put them under `ignore` in the settings.
+- that the picture still shows activity times, counts, how many projects and agents there are, and which of them belong together. So a hidden project can be seen to exist, and to be in the same group as a named one. To leave projects out altogether, put them under `ignore` in the settings.
 
 If they want a still image, take a screenshot of the share-safe page.
 
@@ -42,7 +44,7 @@ Leave sending or uploading to them, and send only the HTML file: the data folder
 
 ## Settings
 
-All optional:
+All optional. Once you set any group, there are no automatic ones: projects that are in none of yours become "Other projects". So to add one group, write the others that `projects` lists too.
 
 ```json
 {

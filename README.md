@@ -42,7 +42,7 @@ The normal picture shows the names of your projects, worktrees, subagent types a
 python3 skills/trace-map/scripts/trace_map.py html --share --show orchard-api -o share.html
 ```
 
-`--share` hides every name except those you give with `--show`. Places, colors and order say nothing about the hidden names. `--show docs` shows a project or group called docs, and nothing else with that name. For a worktree or subagent type give the full name, such as `--show "orchard-api / fix-login"`. The script reads the finished file and lists the names that can be seen. Look at the page before you send it. It still shows when agents were active, how much they did, and how many there are.
+`--share` hides every name except those you give with `--show`. Places, colors and order say nothing about the hidden names. `--show docs` shows a project or group called docs, and nothing else with that name. For a worktree or subagent type give the full name, such as `--show "orchard-api / fix-login"`. The script reads the finished file and lists the names that can be seen. Look at the page before you send it. It still shows when agents were active, how much they did, how many there are, and which projects are grouped together.
 
 ## Settings
 
@@ -50,7 +50,7 @@ Put them in `config.json` in the data folder, or give a file with `--config`. Th
 
 | Setting | What it does |
 |---|---|
-| `groups` | `{"Work": ["orchard-api", "~/work/*"]}`. Without it, projects are grouped by parent folder. |
+| `groups` | `{"Work": ["orchard-api", "~/work/*"]}`. Without it, projects are grouped by parent folder. With it, projects in none of your groups become "Other projects". |
 | `names` | `{"orchard-api": "Orchard"}` |
 | `ignore` | Projects to leave out, by name or path; `*` works |
 | `subagents` | `"circles"` (default) or `"fold"`, to count them in the agent that ran them |
