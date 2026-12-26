@@ -1,0 +1,194 @@
+"""How trace-map finds agents, names them and groups them. Subclass Setup to change any of it (docs/adapters.md)."""
+import fnmatch, json, os, re
+
+HOME = os.path.expanduser('~')
+COLORS = ['#cfa82a', '#6336a6', '#3b82dc', '#da6240', '#2f8f9d', '#9a9a9a']
+LIGHT = {'#cfa82a'}                      # needs dark text on it
+HOMES = [(-340, 70), (330, -130), (-30, -150), (110, 320), (430, 300), (-260, -260)]
+CHAT = re.compile(r'^(.*/Codex)/\d{4}-\d\d-\d\d(?:/|$)')      # the Codex app names a chat's folder after its prompt, so never show it
+TEMP = re.compile(r'^(?:/private)?/(?:tmp|var/folders|var/tmp)(?:/|$)')
+USER = re.compile(r'^(?:/Users|/home)/[^/]+$|^/root$')               # its name is a person's login name
+NESTED = re.compile(r'^(.*?)/(?:\.[\w-]+/)?\.?worktrees/([^/]+)')
+
+
+def folder_name(path, parent=False):
+    """A folder's own name, without giving away a login name."""
+    if USER.match(path) or path == HOME:
+        return 'home folder'
+    if path == '/tmp':
+        return 'temporary folders'
+    if CHAT.match(path + '/2000-01-01'):
+        return 'Codex chats'
+    up = os.path.dirname(path)
+    return (('~' if USER.match(up) or up == HOME else os.path.basename(up)) + '/' if parent else '') + (os.path.basename(path) or path)
+
+
+class Setup:
+    """The defaults work without any configuration."""
+    title = 'What your agents are doing'
+    person = 'You'
+    start = None                         # time of the oldest record to use; None for all
+    subagents = 'circles'                # 'circles': one per project and subagent type. 'fold': count them in the agent that ran them
+    machines = {'local': 'this computer'}
+    notes = ['Working means a message or call was recorded in the last 5 minutes.']
+
+    def __init__(self, config=None):
+        self.config = config or {}
+        for k in ('title', 'person', 'subagents'):
+            if self.config.get(k):
+                setattr(self, k, self.config[k])
+        self.share, self.show = False, set()
+        self._groups, self._of, self._text, self._git = [], {}, {}, {}
+
+    def share_safe(self, show=()):
+        """Hide every name except the projects and groups in show."""
+        self.share, self.show = True, set(show)
+        for k in ('title', 'person', 'notes'):
+            setattr(self, k, getattr(Setup, k))
+        self.machines = {k: 'this computer' if len(self.machines) == 1 else f'computer {i}' for i, k in enumerate(self.machines, 1)}
+
+    # --- finding agents ---
+    def place(self, cwd, machine='local'):
+        """Folder -> (project, worker), or None to leave the session out. A project is known by its full path here;
+        the path never leaves this program. A worker is a git worktree of the project."""
+        if not cwd:
+            return None
+        cwd = os.path.normpath(cwd)
+        if cwd not in self._git:
+            self._git[cwd] = self._find(cwd)
+        project, worker = self._git[cwd]
+        name = os.path.basename(project)
+        if any(fnmatch.fnmatch(name, p) or fnmatch.fnmatch(project, os.path.expanduser(p)) for p in self.config.get('ignore', [])):
+            return None
+        return project, worker
+
+    def _find(self, cwd):
+        m = CHAT.match(cwd)
+        if m:
+            return m.group(1), ''
+        temp = bool(TEMP.match(cwd))     # throwaway folders count together, unless one is a worktree of a real project
+        d = cwd
+        while len(d) > 1 and d != HOME:
+            git = os.path.join(d, '.git')
+            if os.path.isdir(git):
+                break
+            if os.path.isfile(git):      # a linked worktree says where its main repository is
+                try:
+                    with open(git) as f:
+                        m = re.match(r'gitdir: (.*)/\.git/worktrees/([^/\n]+)', f.read())
+                except OSError:
+                    m = None
+                if m:
+                    return m.group(1), os.path.basename(d)
+                break
+            d = os.path.dirname(d)
+        else:
+            if temp:
+                return '/tmp', ''
+            m = NESTED.match(cwd)        # the worktree is gone, but its path still tells
+            return (m.group(1), m.group(2)) if m else (cwd, '')
+        if temp:
+            return '/tmp', ''
+        m = NESTED.match(d)
+        return (m.group(1), m.group(2)) if m else (d, '')
+
+    def counted(self, s):
+        """Whether a session counts. s: project, worker, sub, prompts, live."""
+        return not (self.config.get('skip_single_prompt') and not s['sub'] and not s['worker'] and s['prompts'] < 2 and not s['live'])
+
+    def lead(self, key, known):
+        """The agent that a worker or subagent belongs to, or None. key: (project, worker, sub)."""
+        project, worker, sub = key
+        for k in ([(project, worker, '')] if sub else []) + ([(project, '', '')] if worker or sub else []):
+            if k in known and k != key:
+                return k
+        return None
+
+    # --- groups and names ---
+    def prepare(self, sizes):
+        """Called before each build with {project: messages}, to choose groups and names."""
+        names = {}
+        for p in sizes:
+            names.setdefault(folder_name(p), []).append(p)
+        given = self.config.get('names', {})
+        for n, ps in names.items():
+            for p in ps:
+                here = folder_name(p, parent=len(ps) > 1 and folder_name(p) == os.path.basename(p))
+                self._text[p] = given.get(p, given.get(here, given.get(n, here)))
+        order = sorted(sizes, key=lambda p: (-sizes[p], p))
+        buckets, left = [], list(order)      # (name, projects, color)
+
+        def take(name, projects, color=None):
+            buckets.append((name, projects, color))
+            left[:] = [p for p in left if p not in projects]
+        for name, spec in (self.config.get('groups') or {}).items():
+            spec = spec if isinstance(spec, dict) else {'projects': spec}
+            take(name, [p for p in left if any(q in (p, self._text[p], os.path.basename(p)) or fnmatch.fnmatch(p, os.path.expanduser(q))
+                                               for q in spec['projects'])], spec.get('color'))
+        if not buckets:                  # automatic: by parent folder if that tells projects apart, else the biggest projects
+            parents = {}
+            for p in order:
+                parents.setdefault(os.path.dirname(p), []).append(p)
+            big = sorted((d for d in parents if len(parents[d]) > 1), key=lambda d: -sum(sizes[p] for p in parents[d]))[:5]
+            if len(big) > 1:
+                alike = [folder_name(d) for d in big]
+                for d in big:
+                    take(folder_name(d, parent=alike.count(folder_name(d)) > 1), parents[d])
+            else:
+                for p in order[:5]:
+                    take(self._text[p], [p])
+        if left:
+            take('Other projects', left[:], COLORS[-1])
+        self._groups, self._of = [], {}
+        for i, (name, projects, color) in enumerate(buckets):
+            color = color or COLORS[i % 5]
+            hide = self.share and name not in self.show and name != 'Other projects'
+            self._groups.append(dict(k=f'g{i}', name=f'Group {i + 1}' if hide else name, color=color, light=color in LIGHT))
+            self._of.update(dict.fromkeys(projects, f'g{i}'))
+
+    def groups(self):
+        """[{k, name, color, light}], in the order the page lists them."""
+        return self._groups
+
+    def group(self, project):
+        return self._of[project]
+
+    def home(self, group):
+        """Where a group gathers, from the middle of the picture."""
+        i = next((i for i, g in enumerate(self.groups()) if g['k'] == group), 0)
+        return HOMES[i % len(HOMES)]
+
+    def label(self, key):
+        """-> (text, whether it is a real name). Every name that leaves passes through here."""
+        project, worker, sub = key
+        if self.share and not ({self._text[project], project} & self.show):
+            return ('Subagent' if sub else 'Worktree' if worker else 'Project'), False
+        return sub or worker or self._text[project], True
+
+    # --- other sources: see docs/adapters.md ---
+    def machine(self, name):
+        """A reader's machine name -> a key of self.machines."""
+        return 'local'
+
+    def status(self):
+        """Live status, if something knows it: ({agent key: {machine: [status]}}, {machine: answered?}, {session ids}).
+        Statuses: working, blocked, done, idle."""
+        return {}, {}, set()
+
+    def links(self, store):
+        """Messages from other places: an iterable of (time, agent key, agent key). PERSON stands for you."""
+        return []
+
+    def problems(self):
+        """Sentences for the page to show, such as a source that could not be read. They must not name anything private."""
+        return []
+
+
+PERSON = ('', '', '')
+
+
+def load(path):
+    if not path or not os.path.exists(path):
+        return {}
+    with open(path) as f:
+        return json.load(f)

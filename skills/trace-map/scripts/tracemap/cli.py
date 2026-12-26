@@ -1,0 +1,148 @@
+"""The command line. python3 trace_map.py --help"""
+import argparse, os, sys, threading, time
+
+from . import build, serve
+from .readers import claude, codex
+from .setup import HOME, Setup, load
+from .store import open_store, progress, update
+
+DATA = os.path.join(os.environ.get('XDG_CACHE_HOME') or os.path.join(HOME, '.cache'), 'trace-map')
+WHY = {'NoZstd': 'are compressed, and need Python 3.14 or the zstd program to read', 'PermissionError': 'could not be opened',
+       'FileNotFoundError': 'disappeared while reading', 'OSError': 'are damaged'}
+
+
+def folders(args, config):
+    given = {'claude': args.claude, 'codex': args.codex, 'agentsview': args.agentsview}
+    conf = config.get('folders', {})
+    if any(given.values()):
+        return {k: v for k, v in given.items() if v}
+    return {k: conf.get(k, d) for k, d in (('claude', claude.DEFAULT), ('codex', codex.DEFAULT), ('agentsview', [])) if conf.get(k, d)}
+
+
+def collect(args, setup, quiet=False):
+    """Read what is new and return (db, folders, report)."""
+    db = open_store(os.path.join(args.data, 'store.db'))
+    where = folders(args, setup.config)
+    where_now = repr(sorted((k, sorted(os.path.abspath(os.path.expanduser(p)) for p in v)) for k, v in where.items()))
+    old = db.execute("select v from meta where k='folders'").fetchone()
+    if args.fresh or (old and old[0] != where_now):      # other folders: start again rather than mix two archives
+        for t in ('ses', 'alias', 'cnt', 'ev', 'seen', 'link', 'node', 'meta'):
+            db.execute(f'delete from {t}')
+    db.execute("insert or replace into meta values('folders',?)", (where_now,))
+    r = update(db, setup, where, time.time(), (lambda t: None) if quiet else progress)
+    db.commit()
+    return db, where, r
+
+
+def adapter(path):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('adapter', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.Mine
+
+
+def tell(db, r, where):
+    out = [f"{r['sessions']:,} sessions found in {', '.join(where)}, counting subagents; {r['read']:,} were new or changed."]
+    for why, n in r['unread'].items():
+        out.append(f"{n:,} sessions {WHY.get(why, 'could not be understood')} and were skipped.")
+    if r['lines']:
+        out.append(f"{r['lines']:,} records could not be read and were skipped.")
+    blank = db.execute('select count(*) from ses where project is null').fetchone()[0]
+    if blank:
+        out.append(f'{blank:,} sessions have no folder or are in ignored projects, and are left out.')
+    return out
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog='trace_map.py', description='Draw your coding agents and the kinds of tool call they make, from the traces on this computer. Nothing is sent anywhere.')
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument('--claude', action='append', metavar='FOLDER', help='a Claude Code folder (default ~/.claude/projects); may be repeated')
+    common.add_argument('--codex', action='append', metavar='FOLDER', help='a Codex folder (default ~/.codex/sessions); may be repeated')
+    common.add_argument('--agentsview', action='append', metavar='FILE', help='an agentsview database, if you use that program')
+    common.add_argument('--config', metavar='FILE', help='settings (default: config.json in the data folder)')
+    common.add_argument('--adapter', metavar='FILE', help='a Python file of yours with a class Mine(Setup): see docs/adapters.md')
+    common.add_argument('--data', default=DATA, metavar='FOLDER', help=f'where counts are kept between runs (default {DATA.replace(HOME, "~")})')
+    common.add_argument('--fresh', action='store_true', help='forget the stored counts and places, and read everything again')
+    common.add_argument('--share', action='store_true', help='hide every project, subagent and group name, except those given with --show')
+    common.add_argument('--show', action='append', default=[], metavar='NAME', help='with --share: a project or group whose name may be shown')
+    sub = p.add_subparsers(dest='cmd', required=True)
+    c = sub.add_parser('html', parents=[common], help='write one HTML file that works on its own')
+    c.add_argument('-o', '--output', default='trace-map.html')
+    c = sub.add_parser('serve', parents=[common], help='serve a page on this computer that refreshes itself')
+    c.add_argument('--port', type=int, default=0, help='default: any free port')
+    c.add_argument('--every', type=float, default=15, metavar='MINUTES')
+    sub.add_parser('projects', parents=[common], help='list the projects found, with the group and name each one gets')
+    c = sub.add_parser('sample', help='write a made-up archive to try this on')
+    c.add_argument('folder')
+    c.add_argument('--sessions', type=int, default=150)
+    args = p.parse_args(argv)
+    if args.cmd == 'sample':
+        from .sample import write_sample
+        write_sample(args.folder, args.sessions)
+        print(f'Made-up traces are in {args.folder}. Try: html --claude {args.folder}/claude --codex {args.folder}/codex --data {args.folder}/data')
+        return 0
+    try:
+        config = load(args.config or os.path.join(args.data, 'config.json'))
+    except ValueError as e:
+        sys.exit(f'The settings file is not valid JSON: {e}')
+    if args.config and not os.path.exists(args.config):
+        sys.exit(f'No settings file at {args.config}')
+    setup = adapter(args.adapter)(config) if args.adapter else Setup(config)
+    if args.show and not args.share:
+        sys.exit('--show only means something together with --share.')
+    if args.share:
+        setup.share_safe(args.show)
+    os.makedirs(args.data, mode=0o700, exist_ok=True)
+    db, where, report = collect(args, setup)
+    for line in tell(db, report, where):
+        progress(line)
+    if not db.execute('select 1 from ses where counted limit 1').fetchone():
+        sys.exit('No sessions were found. Give the folders with --claude or --codex.')
+
+    if args.cmd == 'projects':
+        rows = db.execute('''select project,count(distinct worker)-max(worker=''),sum(sub=''),sum(sub!=''),
+          (select sum(n) from cnt join ses b using(sid) where kind='m' and b.project=ses.project) from ses where counted group by 1 order by 5 desc''').fetchall()
+        setup.prepare({r[0]: r[4] or 0 for r in rows})
+        names = {g['k']: g['name'] for g in setup.groups()}
+        print(f'{"name":32} {"group":24} {"sessions":>8} {"subagents":>9} {"worktrees":>9} {"messages":>9}')
+        for proj, wt, n, s, m in rows:
+            print(f'{setup.label((proj, "", ""))[0][:32]:32} {names[setup.group(proj)][:24]:24} {n:8,} {s:9,} {max(0, wt):9,} {m or 0:9,}')
+        return 0
+    if args.cmd == 'html':
+        page, lapses = build.build(db, setup, time.time())
+        db.commit()
+        for name in sorted(setup.show - {n['t'] for n in page['nodes']} - {g['name'] for g in page['groups']}):
+            progress(f'No project or group is called {name}, so --show {name} did nothing.')
+        with open(args.output, 'w', encoding='utf-8') as f:
+            f.write(serve.one_file(page, lapses))
+        named = sum('named' in n for n in page['nodes'])
+        print(f'Wrote {os.path.abspath(args.output)} with {len(page["nodes"]):,} agents.')
+        print(f'{named:,} of them show a real name. Look at the names and groups before you share the file.' if named
+              else 'No agent shows a real name. Activity times and counts are still in the file.')
+        return 0
+
+    page, lapses = build.build(db, setup, time.time())
+    db.commit()
+    db.close()
+    serve.publish(args.data, page, lapses)
+    web = serve.server(args.data, args.port)
+
+    def refresh():
+        while True:
+            time.sleep(max(1, args.every) * 60)
+            try:
+                db, _, _ = collect(args, setup, quiet=True)
+                serve.publish(args.data, *build.build(db, setup, time.time()))
+                db.commit()
+                db.close()
+            except Exception as e:
+                progress(f'{time.strftime("%H:%M")} refresh failed: {type(e).__name__}')
+                serve.failed(args.data)
+    args.fresh = False
+    threading.Thread(target=refresh, daemon=True).start()
+    print(f'Open http://127.0.0.1:{web.server_address[1]}/  It refreshes every {args.every:g} minutes. Stop with Ctrl-C.', flush=True)
+    try:
+        web.serve_forever()
+    except KeyboardInterrupt:
+        return 0

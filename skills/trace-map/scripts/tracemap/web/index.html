@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Agents</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect x='4' width='8' height='3' fill='%233b8069'/><circle cx='8' cy='9' r='5' fill='%233b82dc'/></svg>">
+<link rel="stylesheet" href="style.css">
+<header>
+  <h1 id="title">What the agents are doing</h1>
+  <p id="fresh" role="status">Loading…</p>
+  <div id="problems" role="alert" hidden></div>
+</header>
+<main>
+  <section id="picture" aria-label="Map of agents">
+    <div class="bar">
+      <div id="windows" class="seg" role="group" aria-label="Calls to show">
+        <button data-w="15m" aria-pressed="true">15 min</button><button data-w="1h" aria-pressed="false">1 hour</button><button data-w="24h" aria-pressed="false">24 hours</button><button data-w="all" aria-pressed="false">All time</button>
+      </div>
+      <div class="lapse"><span id="lapse-label">Time lapse</span><div id="lapses" class="seg" role="group" aria-labelledby="lapse-label">
+        <button data-l="24h" aria-pressed="false">24 hours</button><button data-l="7d" aria-pressed="false">7 days</button><button data-l="all" id="from" aria-pressed="false">From the start</button>
+      </div></div>
+      <div class="seg" role="group" aria-label="Zoom"><button id="out" aria-label="Zoom out">−</button><button id="in" aria-label="Zoom in">+</button><button id="fit">Fit</button></div>
+    </div>
+    <div id="replay" hidden>
+      <strong>Replay</strong><button id="play">Play</button><input id="slider" type="range" min="0" value="0" step="1" aria-label="Time shown"><output id="when"></output><button id="live">Back to live</button>
+    </div>
+    <p id="caption"></p>
+    <div id="stage"><svg id="map" viewBox="0 272 1400 1476" role="img" aria-label="You at the top, agents in the middle, kinds of tool call at the bottom"></svg></div>
+    <div id="groups" role="group" aria-label="Show one project group"></div>
+    <ul id="key">
+      <li class="not-snapshot"><svg viewBox="0 0 30 30"><circle cx="15" cy="15" r="8"/><circle class="ring working" cx="15" cy="15" r="12.5"/></svg><span class="is-live">Working now</span><span class="is-replay">Active in the step shown</span></li>
+      <li class="is-live not-snapshot"><svg viewBox="0 0 30 30"><circle cx="15" cy="15" r="8"/><circle class="ring recent" cx="15" cy="15" r="12.5"/></svg>Finished or waiting, within the hour</li>
+      <li class="not-snapshot"><svg viewBox="0 0 30 30"><circle cx="15" cy="15" r="8" opacity=".3"/></svg>Quiet</li>
+      <li class="is-live not-snapshot"><svg viewBox="0 0 30 30"><circle cx="15" cy="15" r="8" opacity=".3"/><text x="15" y="20" text-anchor="middle" font-size="14" font-weight="700">?</text></svg>Not known</li>
+      <li><svg viewBox="0 0 30 30"><path d="M2 15h26" stroke="#8c97aa" stroke-width="4"/></svg>Messages between agents</li>
+      <li><svg viewBox="0 0 30 30"><path d="M2 15h26" stroke="#3b8069" stroke-width="4"/></svg><span id="to-person">Messages to and from you</span></li>
+    </ul>
+  </section>
+  <aside>
+    <section id="detail" aria-live="polite" hidden></section>
+    <section id="now"></section>
+    <section id="about">
+      <h2>About this picture</h2>
+      <p>A circle’s size shows all the messages an agent has handled since <span id="since"></span>. Lines run to the three kinds of tool it called most in the period shown.</p>
+      <p>A shell command that does several things counts once, so reading files is undercounted.</p>
+      <div id="notes"></div>
+      <p>Layout inspired by a figure from METR.</p>
+    </section>
+  </aside>
+</main>
+<script type="module" src="app.js"></script>
+</html>
