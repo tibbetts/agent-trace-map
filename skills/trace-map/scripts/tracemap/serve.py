@@ -12,12 +12,12 @@ CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data
 def files(page, lapses):
     """{name: text} of everything a page asks for."""
     pack = lambda o: json.dumps(o, separators=(',', ':')).encode()
-    return {'map.json': pack(page), **{f'lapse-{n}.json': pack(l) for n, l in lapses.items()}, **status(True)}
+    return {'map.json': pack(page), **{f'lapse-{n}.json': pack(l) for n, l in lapses.items()}, **status(True, 'utc' in page)}
 
 
-def status(ok):
+def status(ok, share=False):
     # The page gets only the fact and the time: an error message could contain a name or a path.
-    return {'status.json': json.dumps(dict(ok=ok, at=int(time.time()))).encode()}
+    return {'status.json': json.dumps(dict(ok=ok, at=int(time.time() // 60 * 60 if share else time.time()))).encode()}
 
 
 def write(folder, data):

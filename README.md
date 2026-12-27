@@ -42,15 +42,15 @@ The normal picture shows the names of your projects, worktrees, subagent types a
 python3 skills/trace-map/scripts/trace_map.py html --share --show orchard-api -o share.html
 ```
 
-`--share` hides every name except those you give with `--show`. Places, colors and order say nothing about the hidden names. `--show docs` shows a project or group called docs, and nothing else with that name. For a worktree or subagent type give the full name, such as `--show "orchard-api / fix-login"`. The script reads the finished file and lists the names that can be seen. Look at the page before you send it.
+`--share` hides every name except those you give with `--show`. Places, colors and order come from counts and chance. Only between projects that are alike in every count and time does the name decide which come first. `--show docs` shows a project or group called docs, and nothing else with that name. For a worktree or subagent type give the full name, such as `--show "orchard-api / fix-login"`. The script reads the finished file and lists the names that can be seen. Look at the page before you send it.
 
 **Hiding a name does not make a project unrecognisable.** Someone who knows a few times when it was worked on, for example from its public commits, can often tell which circle it is. The file still shows:
 
-- when each agent was active: to 15 minutes in the last day, to the hour in the last week, or in all of a history under ten days, and by day or week before that. It also shows when the file was made, and which agents were working just then
+- when each agent was active: to 15 minutes in the last day, to the hour in the last week, and by day or week before that. A history under ten days is shown by the hour throughout, and one under two days in steps of 15 minutes. It also shows when the file was made, and which agents were working just then
 - how many prompts and messages each agent had, and which kinds of tool it used, how often
 - how many worktrees and subagent types each project has, who messages whom, and which projects are grouped together
 
-Days and times in it are UTC, so they do not give your time zone, though the hours you keep may suggest it. If nobody may learn that a project exists, leave it out with `ignore`.
+Days and times in it are UTC, so they do not give your time zone, though the hours you keep may suggest it. If nobody may learn that a project exists, leave it out with `ignore`, and check with `projects` that it is gone.
 
 ## Settings
 
@@ -60,7 +60,7 @@ Put them in `config.json` in the data folder, or give a file with `--config`. Th
 |---|---|
 | `groups` | `{"Work": ["orchard-api", "~/work/*"]}`. Without it, projects are grouped by parent folder. With it, projects in none of your groups become "Other projects". |
 | `names` | `{"orchard-api": "Orchard"}` |
-| `ignore` | Projects to leave out, by name or path; `*` works |
+| `ignore` | Projects to leave out, by name or path, with everything in that folder. `*` works, and capitals do not matter. The script says so if something here matches nothing. A worktree kept outside its project cannot be traced to it once it is deleted, so list that too. |
 | `subagents` | `"circles"` (default) or `"fold"`, to count them in the agent that ran them |
 | `skip_single_prompt` | `true` leaves out sessions with a single prompt, such as scripted runs |
 | `title`, `person` | Words on the page |

@@ -23,6 +23,20 @@ def unix(path):
     return re.sub('^//+', '/', os.path.normpath(path))
 
 
+def inside(pattern, folder):
+    """Whether a folder, or one that it is in, has this path or name. Capitals do not matter. A home folder's name, a login, does not count for what is in it."""
+    p = unix(os.path.expanduser(pattern)).lower()
+    if '/' in p and p[0] != '/':
+        p = '*/' + p
+    names = [os.path.basename(folder)]
+    while len(folder) > 1:
+        if any(text.lower() == p or fnmatch.fnmatchcase(text.lower(), p) for text in (folder, *names)):
+            return True
+        folder = os.path.dirname(folder)
+        names = [os.path.basename(folder)] if names and folder != HOME and not USER.match(folder) else []
+    return False
+
+
 def folder_name(path, parent=False):
     """A folder's own name, without giving away a login name."""
     if USER.match(path) or path == HOME:
@@ -49,7 +63,7 @@ class Setup:
         for k in ('title', 'person', 'subagents'):
             if self.config.get(k):
                 setattr(self, k, self.config[k])
-        self._groups, self._of, self._text, self._git = [], {}, {}, {}
+        self._groups, self._of, self._text, self._git, self._used = [], {}, {}, {}, set()
 
     # --- finding agents ---
     def place(self, cwd, machine='local'):
@@ -59,12 +73,15 @@ class Setup:
             return None
         cwd = unix(cwd)
         if cwd not in self._git:
-            self._git[cwd] = self._find(cwd)
-        project, worker = self._git[cwd]
-        name = os.path.basename(project)
-        if any(fnmatch.fnmatch(name, p) or fnmatch.fnmatch(project, os.path.expanduser(p)) for p in self.config.get('ignore', [])):
-            return None
-        return project, worker
+            found = self._find(cwd)
+            hits = [p for p in self.config.get('ignore', []) if inside(p, cwd) or inside(p, found[0])]
+            self._used.update(hits)
+            self._git[cwd] = None if hits else found
+        return self._git[cwd]
+
+    def unused(self):
+        """What "ignore" lists and no session matched, so that a project meant to be left out is not shown without a word."""
+        return [p for p in self.config.get('ignore', []) if p not in self._used]
 
     def _find(self, cwd):
         m = CHAT.match(cwd)
@@ -127,7 +144,7 @@ class Setup:
             left[:] = [p for p in left if p not in projects]
         for name, spec in (self.config.get('groups') or {}).items():
             spec = spec if isinstance(spec, dict) else {'projects': spec}
-            take(name, [p for p in left if any(q in (p, self._text[p], os.path.basename(p)) or fnmatch.fnmatch(p, os.path.expanduser(q))
+            take(name, [p for p in left if any(q in (p, self._text[p], os.path.basename(p)) or fnmatch.fnmatch(p, unix(os.path.expanduser(q)))
                                                for q in spec['projects'])], spec.get('color'))
         if not buckets:                  # automatic: by parent folder if that tells projects apart, else the biggest projects
             parents = {}

@@ -155,6 +155,8 @@ class Shared(Case):
         self.assertEqual(last, [int((NOW - ago) // size * size) for ago, size in ((1000, 900), (3 * 86400 + 1000, 3600), (40 * 86400 + 1234, 86400))])
         self.assertEqual((page['collected'] % 60, page['start'] % 86400, page['utc']), (0, 0, 1))
         self.assertEqual([m['newest'] % 900 for m in page['machines'].values()], [0])
+        status = json.loads(serve.files(page, {})['status.json'])['at'], json.loads(serve.status(False, share=True)['status.json'])['at']
+        self.assertEqual([t % 60 for t in status], [0, 0])
         self.assertNotIn(str(int(NOW - 1000)), serve.one_file(*self.build(NOW, Share())))
 
     def test_days_are_the_same_in_every_time_zone(self):
@@ -208,6 +210,65 @@ class Shared(Case):
         after = look()
         self.assertEqual({i: after[i] for i in before}, before)
         self.assertGreater(len(after), len(before))
+
+
+class Ignored(Case):
+    """Leaving a project out is the only way to keep it from being recognised, so it must work, or say that it did not."""
+
+    def test_every_way_to_write_it(self):
+        for pattern, cwd in ((r'C:\work\*', r'C:\work\secret'), (r'C:\work\secret', '/mnt/c/work/secret'), ('//srv/share/*', '//srv/share/secret'), (r'\\srv\share\secret', '//srv/share/secret'),
+                             ('/w/secret/', '/w/secret'), ('/w//secret', '/w/secret'), ('/w/secret', '/w/secret/src/deep'), ('secret', '/w/secret/src'), ('secret/', '/w/secret'), ('sec*', '/w/secret/src'),
+                             ('w/secret', '/w/secret/src'), ('~/secret', os.path.expanduser('~/secret/src')), ('/w/Secret', '/w/secret'), ('SECRET', '/w/secret'), ('/w/[a] secret', '/w/[a] secret/src'),
+                             ('secret', '/w/secret/.worktrees/fix'), ('/w/secret', '/w/secret/.worktrees/fix/src'), ('fix', '/w/secret/.worktrees/fix'), ('secret', '/tmp/secret/x')):
+            s = Setup({'ignore': [pattern]})
+            self.assertIsNone(s.place(cwd), (pattern, cwd))
+            self.assertEqual(s.unused(), [], (pattern, cwd))
+
+    def test_nothing_else_is_left_out(self):
+        s = Setup({'ignore': ['secret', '/w/secret', '/w/x/*', 'pat', 'home']})
+        for cwd in ('/w/secrets', '/w/my-secret', '/v/other', '/w/x', '/home/pat/site'):
+            self.assertIsNotNone(s.place(cwd), cwd)
+        self.assertEqual(s.unused(), ['secret', '/w/secret', '/w/x/*', 'pat', 'home'])
+
+    def test_a_worktree_elsewhere_and_a_repository_inside(self):
+        for name, text in (('secret/.git/worktrees/x/HEAD', ''), ('tree/.git', 'gitdir: ../secret/.git/worktrees/x\n'), ('secret/part/.git/HEAD', '')):
+            self.write(name, [text])
+        for pattern in ('secret', self.dir + '/secret/'):
+            s = Setup({'ignore': [pattern]})
+            self.assertEqual([s.place(self.dir + d) for d in ('/tree', '/secret/part')], [None, None])
+
+    def test_two_patterns_for_one_project_are_both_used(self):
+        s = Setup({'ignore': ['secret', '/w/secret', 'nosuch']})
+        s.place('/w/secret')
+        self.assertEqual(s.unused(), ['nosuch'])
+
+    def test_in_every_picture_also_when_it_was_counted_before(self):
+        t = time.time()
+        for i, cwd in enumerate(('/w/open', '/w/secret/src', '/w/secret/src')):
+            self.write(f'c/p{i}/s{i}.jsonl', [user(f'u{i}', t - 900, cwd=cwd), call(f'w{i}', t - 800, 'WebFetch' if i else 'Read', {'url': 'u'}, cwd=cwd), call(f's{i}', t - 700, 'SendMessage', {'to': f's{(i + 1) % 3}'}, cwd=cwd)])
+        where = ['--claude', 'c', '--data', 'd']
+        self.run_('html', *where, '-o', 'before.html')
+        self.assertEqual(len(self.page('before.html')['map.json']['nodes']), 2)
+        for pattern in ('/w/secret/', 'secret', '/w/*/src'):
+            with open(self.dir + '/i.json', 'w') as f:
+                json.dump({'ignore': [pattern, 'nosuch']}, f)
+            for share in ([], ['--share']):
+                r = self.run_('html', *where, *share, '--config', 'i.json', '-o', 'o.html')
+                data = self.page('o.html')
+                self.assertEqual((len(data['map.json']['nodes']), data['map.json']['edges']), (1, []), pattern)
+                for name in ('24h', '7d', 'all'):
+                    lapse = data[f'lapse-{name}.json']
+                    self.assertEqual((len(lapse['ids']), {row[0] for f in lapse['f'] for row in f}, [e for e in lapse['e'] if e]), (1, {0}, []))
+                    self.assertNotIn(lapse['kinds'].index('web'), [k for f in lapse['f'] for row in f for k in row[3::2]])
+                self.assertNotIn('secret', self.read('o.html'))
+                self.assertIn('"nosuch"', r.stderr)
+                self.assertNotIn(json.dumps(pattern), r.stderr)
+
+    def test_groups_take_the_same_forms(self):
+        s = Setup({'groups': {'Work': [r'C:\work\*'], 'Mine': ['/w/a/']}})
+        s.prepare({s.place(p)[0]: 1 for p in (r'C:\work\site', '/w/a', '/w/b')})
+        self.assertEqual([g['name'] for g in s.groups()], ['Work', 'Mine', 'Other projects'])
+        self.assertEqual([s.group(p) for p in ('/mnt/c/work/site', '/w/a', '/w/b')], ['g0', 'g1', 'g2'])
 
 
 class Stores(Case):

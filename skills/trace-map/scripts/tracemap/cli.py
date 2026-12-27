@@ -67,7 +67,7 @@ def adapter(path):
     return module.Mine
 
 
-def tell(db, r, where):
+def tell(db, r, where, setup):
     out = [f"{r['sessions']:,} sessions found in {', '.join(where)}, counting subagents; {r['read']:,} were new or changed."]
     for why, n in r['unread'].items():
         out.append(f"{n:,} sessions {WHY.get(why, 'could not be understood')} and were skipped.")
@@ -76,6 +76,8 @@ def tell(db, r, where):
     blank = db.execute('select count(*) from ses where project is null').fetchone()[0]
     if blank:
         out.append(f'{blank:,} sessions have no folder or are in ignored projects, and are left out.')
+    for p in setup.unused():
+        out.append(f'"ignore" has "{plain(p)}", but no session matches it, so it left nothing out.')
     return out
 
 
@@ -100,7 +102,7 @@ def refresh(args, setup, pages, hide):
         db.commit()
     except (Exception, SystemExit) as e:
         progress(f'{time.strftime("%H:%M")} refresh failed: {type(e).__name__}')
-        pages.update(serve.status(False))
+        pages.update(serve.status(False, bool(hide)))
     finally:
         if db:
             db.close()                   # also after a failure, or its lock would stop every later refresh
@@ -169,7 +171,7 @@ def run(argv):
     if os.path.abspath(args.data) == os.path.abspath(DATA):
         os.chmod(DATA, 0o700)            # ours alone, even if something else made it. Another folder may have other uses
     db, where, report = collect(args, setup)
-    for line in tell(db, report, where):
+    for line in tell(db, report, where, setup):
         progress(line)
     if not db.execute('select 1 from ses where counted limit 1').fetchone():
         sys.exit('No sessions were found. Give the folders with --claude or --codex.')
