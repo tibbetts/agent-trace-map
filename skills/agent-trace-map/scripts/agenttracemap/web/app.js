@@ -48,11 +48,12 @@ function strand(x0, y0, x1, y1, a, b) { const d = y1 - y0; return `M${f(x0)},${f
 const spread = (n, k) => Array.from({ length: k }, (_, j) => ({ n, t: k > 1 ? (j / (k - 1) - .5) * 2 : 0 }));
 
 function draw() {
-  layout();
   const ns = map.nodes, total = {}, live = freshness(map, status, Date.now() / 1000, reachable).live;
   for (const k in KIND) total[k] = 0;
   for (const n of ns) if (shown(n)) for (const k in calls(n)) total[k] += calls(n)[k];
-  const all = sum(total), u = R ? unit(R.busy, 350) : unit(all, isAll() ? 1000 : 450), fo = focus(), fk = fo?.kind, fn = fo?.node;
+  const all = sum(total);
+  words(all, live); layout();   // the texts first: a notice above the picture leaves less room for it
+  const u = R ? unit(R.busy, 350) : unit(all, isAll() ? 1000 : 450), fo = focus(), fk = fo?.kind, fn = fo?.node;
   const share = R ? R.kinds : total, whole = sum(share);   // in a time lapse the boxes keep one width throughout
   // tool boxes: fixed order, width by share of calls
   const ks = Object.keys(KIND), gap = 22, minw = 84 * (W / BASE) ** 1.3, free = W - 96 - gap * (ks.length - 1) - minw * ks.length;
@@ -108,7 +109,7 @@ function draw() {
     if (fn === n) el('circle', { cx: n.x, cy: n.y, r: n.r + 10, fill: 'none', stroke: '#1b62c4', 'stroke-width': 3, 'vector-effect': 'non-scaling-stroke' }, g);
   }
   $('mesh').setAttribute('aria-pressed', !!sel?.mesh);
-  labels(total, live, talk); words(all, live); if (R) replayBar(); if (sel) detail(es.length);
+  labels(total, live, talk); if (R) replayBar(); if (sel) detail(es.length);
 }
 
 /** Labels keep a readable size on any screen; the ones that do not fit are left out, busiest agents first. */
