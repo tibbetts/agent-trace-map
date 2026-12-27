@@ -1,15 +1,26 @@
 """How trace-map finds agents, names them and groups them. Subclass Setup to change any of it (references/adapters.md)."""
 import fnmatch, json, os, re
 
+from . import kinds
+
 HOME = os.path.expanduser('~')
 COLORS = ['#cfa82a', '#6336a6', '#3b82dc', '#da6240', '#2f8f9d', '#9a9a9a']
 LIGHT = {'#cfa82a'}                      # needs dark text on it
 HOMES = [(-340, 70), (330, -130), (-30, -150), (110, 320), (430, 300), (-260, -260)]
-CHAT = re.compile(r'^(.*/Codex)/\d{4}-\d\d-\d\d(?:[^0-9/][^/]*)?(?:/|$)')      # the Codex app names a chat's folder after its prompt, so never show it
+CHAT = re.compile(r'^(.*/Codex)/\d{4}-\d\d-\d\d(?:[^0-9/][^/]*)?(?:/|$)', re.I)      # the Codex app names a chat's folder after its prompt, so never show it
 TEMP = re.compile(r'^(?:/private)?/(?:tmp|var/folders|var/tmp)(?:/|$)')
 # Folders named after a person's login, also as another system's disk shows them (/mnt/c/Users/...).
 USER = re.compile(r'^(?:/mnt/[a-z]|/[a-z]|/var|/usr|/export|/System/Volumes/Data|/(?:media|run/media|mnt|Volumes)/[^/]+(?:/[^/]+)?)?/(?:Users|home)/[^/]+$|^/root$', re.I)
 NESTED = re.compile(r'^(.*?)/(?:\.[\w-]+/)?\.?worktrees/([^/]+)')
+NOTES = ('Working means a message or call was recorded in the last 5 minutes.',)
+
+
+def unix(path):
+    """A folder in one form: as the Linux inside Windows names it, if it is a Windows one, and with one slash at the start."""
+    if re.match(r'[A-Za-z]:(?:[\\/]|$)|\\\\', path):
+        path = re.sub(r'^([A-Za-z]):', lambda m: '/mnt/' + m[1].lower(), path.replace('\\', '/'))
+        path = re.sub(r'^//wsl(?:\$|\.localhost)/[^/]+(?=/|$)', '/', path, flags=re.I)
+    return re.sub('^//+', '/', os.path.normpath(path))
 
 
 def folder_name(path, parent=False):
@@ -31,10 +42,10 @@ class Setup:
     start = None                         # time of the oldest record to use; None for all
     subagents = 'circles'                # 'circles': one per project and subagent type. 'fold': count them in the agent that ran them
     machines = {'local': 'this computer'}
-    notes = ['Working means a message or call was recorded in the last 5 minutes.']
+    notes = list(NOTES)
 
     def __init__(self, config=None):
-        self.config = config or {}
+        self.config, self.notes = config or {}, list(self.notes)
         for k in ('title', 'person', 'subagents'):
             if self.config.get(k):
                 setattr(self, k, self.config[k])
@@ -46,7 +57,7 @@ class Setup:
         the path never leaves this program. A worker is a git worktree of the project."""
         if not cwd:
             return None
-        cwd = os.path.normpath(cwd)
+        cwd = unix(cwd)
         if cwd not in self._git:
             self._git[cwd] = self._find(cwd)
         project, worker = self._git[cwd]
@@ -72,7 +83,7 @@ class Setup:
                 except OSError:
                     m = None
                 if m:
-                    return m.group(1), os.path.basename(d)
+                    return os.path.normpath(os.path.join(d, m.group(1))), os.path.basename(d)
                 break
             d = os.path.dirname(d)
         else:
@@ -130,12 +141,13 @@ class Setup:
             else:
                 for p in order[:5]:
                     take(self._text[p], [p])
+        rest = len(buckets)              # its name is ours, so share-safe mode may show it
         if left:
             take('Other projects', left[:], COLORS[-1])
         self._groups, self._of = [], {}
         for i, (name, projects, color) in enumerate(buckets):
             color = color or COLORS[i % 5]
-            self._groups.append(dict(k=f'g{i}', name=name, color=color, light=color in LIGHT))
+            self._groups.append(dict(k=f'g{i}', name=name, color=color, light=color in LIGHT, **({'rest': 1} if i == rest else {})))
             self._of.update(dict.fromkeys(projects, f'g{i}'))
 
     def groups(self):
@@ -182,14 +194,14 @@ def check(c):
     if not isinstance(c, dict):
         return 'it must be an object, { ... }'
     texts = lambda v: isinstance(v, list) and all(isinstance(x, str) for x in v)
-    kinds = dict(title=str, person=str, subagents=str, skip_single_prompt=bool, groups=dict, names=dict, folders=dict, kinds=dict, ignore=list)
+    types = dict(title=str, person=str, subagents=str, skip_single_prompt=bool, groups=dict, names=dict, folders=dict, kinds=dict, ignore=list)
     if isinstance(c.get('ignore'), str):
         c['ignore'] = [c['ignore']]
     for k, v in c.items():
-        if k not in kinds:
-            return f'there is no setting "{k}". There are: {", ".join(sorted(kinds))}'
-        if not isinstance(v, kinds[k]):
-            return f'"{k}" must be ' + {str: 'text', bool: 'true or false', dict: 'an object, { ... }', list: 'a list, [ ... ]'}[kinds[k]]
+        if k not in types:
+            return f'there is no setting "{k}". There are: {", ".join(sorted(types))}'
+        if not isinstance(v, types[k]):
+            return f'"{k}" must be ' + {str: 'text', bool: 'true or false', dict: 'an object, { ... }', list: 'a list, [ ... ]'}[types[k]]
     if c.get('subagents', 'fold') not in ('fold', 'circles'):
         return '"subagents" must be "fold" or "circles"'
     if not texts(c.get('ignore', [])):
@@ -208,6 +220,10 @@ def check(c):
                 v = v.get('projects')
             if not texts(v):
                 return f'"{name}" in "{part}" must be a list of names'
+    try:
+        kinds.configure(**c.get('kinds', {}))
+    except re.error as e:
+        return f'"wrappers" has something that is not a regular expression: {e}'
 
 
 def load(path):

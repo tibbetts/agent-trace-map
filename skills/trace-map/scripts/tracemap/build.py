@@ -1,7 +1,7 @@
 """Turn the store plus live status into the JSON the page draws. Everything that leaves passes through here."""
 import bisect, math, random, secrets
 from collections import defaultdict
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from .kinds import KINDS
 from .setup import PERSON
@@ -137,6 +137,8 @@ def arrange(keys, lead, R, home, pos, rng):
             reserve[k] = R[k] + (math.sqrt(R[k] ** 2 + team[k] * .42) - R[k])
         if k in pos:
             put(k, *pos[k], R[k])
+    many = sum(not lead[k] for k in keys)       # hundreds of projects: less space between them, and no second look at the full middle
+    space, full = min(20, math.sqrt(1.2 * RX * RY / max(many, 1)) - 6), defaultdict(int)
     depth = lambda k: 0 if not lead[k] else 1 + depth(lead[k])
     for k in sorted((k for k in keys if k not in pos), key=lambda k: (depth(k), -reserve.get(k, R[k]))):
         r, l = reserve.get(k, R[k]), lead[k]
@@ -145,18 +147,19 @@ def arrange(keys, lead, R, home, pos, rng):
             r0, pad = R[l] + R[k] + 8, 5
         else:
             hx, hy = home(k)
-            ox, oy, r0, pad = CX + hx, CY + hy, 0, 20
+            ox, oy, r0, pad = CX + hx, CY + hy, 0, space
         turn = rng.random() * math.tau
         x, y, kin = ox, oy, {k, l, lead.get(l)}
         # With its team's room first; if the picture is too full for that, just the circle itself.
         for r, gap, tries in ((r, 2.4 if l else 6, 20000), (R[k], 6, 30000)):
             near = (lambda x, y: all_) if r > 60 else (lambda x, y: grid[int(x // cell), int(y // cell)])   # the grid reaches 90 past each circle
-            for i in range(tries):
+            for i in range(0 if l or many < 300 else full[ox, oy, gap] * 9 // 10, tries):
                 d, a = r0 + gap * math.sqrt(i), turn + i * 2.39996
                 x, y = ox + d * math.cos(a), oy + d * math.sin(a)
                 if math.hypot((x - CX) / max(60, RX - r), (y - CY) / max(60, RY - r)) > 1:
                     continue
                 if all(math.hypot(x - qx, y - qy) >= r + (R[q] if q in kin or r == R[k] and not l else qr) + pad for qx, qy, qr, q in near(x, y)):
+                    full[ox, oy, gap] = i
                     break
             else:
                 continue
@@ -191,6 +194,8 @@ def _numbers(pic, counts, project):
 def build(db, setup, now, share=None):
     """-> (what the page draws, {name: time lapse}). share: a share.Share, to hide names in the finished result."""
     status, answered, _ = setup.status()
+    if not db.in_transaction:
+        db.execute('begin immediate')      # two runs at once must not both choose the first places
     pic = Picture(db, setup, now)
     for k, st in status.items():        # open, but nothing recorded yet
         if k not in pic.known:
@@ -240,21 +245,21 @@ def build(db, setup, now, share=None):
     out = dict(v=2, collected=int(now), start=int(pic.start), title=setup.title, person=setup.person, notes=setup.notes, groups=setup.groups(), nodes=nodes,
                edges=sorted(([*sorted((pub[a], pub[b])), c] for (a, b), c in lines.items()), key=lambda e: e[:2]),
                machines={m: dict(name=n, live=answered.get(m), newest=newest[m]) for m, n in setup.machines.items()}, problems=list(setup.problems()))
-    films = lapses(pic, pub)
+    films = lapses(pic, pub, timezone.utc if share else None)
     if not share:
         return out, films
     full = lambda k: ' / '.join(setup.label(q)[0] for q in dict.fromkeys([(k[0], '', ''), (k[0], k[1], ''), k]))
     return share(out, films, {pub[k]: ('Subagent' if k[2] else 'Worktree' if k[1] else 'Project', full(k)) for k in pic.facts})
 
 
-def steps(name, start, now):
+def steps(name, start, now, zone=None):
     """-> (start times, name of a step). Few enough steps to watch in under a minute, whatever the length."""
     if name == 'all':
         days = (now - start) / 86400
         if days > 10:
-            d, week = datetime.fromtimestamp(start).replace(hour=0, minute=0, second=0, microsecond=0), days > 300
+            d, week = datetime.fromtimestamp(start, zone).replace(hour=0, minute=0, second=0, microsecond=0), days > 300
             out = []
-            while d.timestamp() < now:      # local midnights, so a clock change does not shift the days
+            while d.timestamp() < now:      # midnights, local ones without a zone, so a clock change does not shift the days
                 out.append(int(d.timestamp()))
                 d = (d + timedelta(days=7 if week else 1)).replace(hour=0)
             return out, 'week' if week else 'day'
@@ -265,7 +270,7 @@ def steps(name, start, now):
     return [last - size * i for i in range(count - 1, -1, -1)], 'hour' if size == 3600 else 'quarter'
 
 
-def lapses(pic, pub):
+def lapses(pic, pub, zone=None):
     """The three time lapses, as counts per agent and step. Agents are given only by their page id.
     f: per step, [agent, messages, messages with you, kind, calls, kind, calls, ...]; e: per step, [agent, agent, messages]
     born: the step in which each agent first did something (0 if before the time lapse starts)."""
@@ -277,7 +282,7 @@ def lapses(pic, pub):
     at = {k: i for i, k in enumerate(ids)}
     out = {}
     for name in ('24h', '7d', 'all'):
-        t, size = steps(name, pic.start, pic.now)
+        t, size = steps(name, pic.start, pic.now, zone)
         F, E = [defaultdict(lambda: defaultdict(int)) for _ in t], [defaultdict(int) for _ in t]
         for k, st, kind, n in rows:
             i = bisect.bisect_right(t, st) - 1

@@ -5,7 +5,8 @@ from collections import namedtuple
 Session = namedtuple('Session', 'id cwd machine sub prompts alias')
 # events: (time, kind, key). kind: 'm' message, 'typed' your prompt, 'peer' a message from another agent, 'start' a subagent's
 # first message, or a kind of tool call. key: a number that is the same wherever a copy of this record appears, or None.
-# links: (time, '' to or 'from:', id or alias of the other agent). The store keeps only a digest of that id. since: None if events replace everything known, 'add' if they come after it,
+# links: (time, '' to or 'from:', id or alias of the other agent, key of its event). The store keeps only a digest of that id.
+# since: None if events replace everything known, 'add' if they come after it,
 # or a time, if they replace everything from then on.
 Batch = namedtuple('Batch', 'session events links since state skipped')
 

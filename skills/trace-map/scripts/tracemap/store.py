@@ -1,5 +1,7 @@
 """A small local store of counts, so that a refresh reads only what is new. It holds folders and counts, never content."""
 import hashlib, json, os, secrets, sqlite3, sys, time
+from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 
 from . import kinds
 from .readers import agentsview, claude, codex
@@ -8,6 +10,7 @@ READERS = {'claude': claude, 'codex': codex, 'agentsview': agentsview}
 STEP = 900           # seconds per stored time step
 AHEAD = 600          # a clock may be this much ahead; a record from later than that is wrong
 RECENT = 25 * 3600   # exact times are kept this long, for the 15-minute to 24-hour views
+MANY = 200e6         # bytes of new logs that are worth several processes
 SCHEMA = '''
 create table if not exists ses(sid integer primary key, id text unique, reader text, stamp text, state text, cwd text, machine text,
   project text, worker text, sub text, prompts int, live int default 0, counted int default 1, last real);
@@ -32,7 +35,10 @@ def open_store(path):
             if os.path.exists(p):
                 os.chmod(p, 0o600)
     db = sqlite3.connect(path, timeout=60)
-    db.executescript(SCHEMA)
+    db.executescript('begin immediate;' + SCHEMA)           # one at a time, if several runs start together
+    old = db.execute('pragma user_version').fetchone()[0] < 1 and db.execute('select 1 from ses limit 1').fetchone()
+    if old:                         # it may hold the ends of logs and agents' task names. Without a state, a log that changes is read again whole
+        db.execute('update ses set state=null')
     if not db.execute("select 1 from meta where k='salt'").fetchone():
         db.execute("insert into meta values('salt',?)", (secrets.token_hex(16),))
         for a, sid in db.execute('select a,sid from alias').fetchall():         # a store from before ids were digested
@@ -40,7 +46,12 @@ def open_store(path):
         for i, o in db.execute('select rowid,other from link').fetchall():
             way = 'from:' if o.startswith('from:') else ''
             db.execute('update link set other=? where rowid=?', (way + digest(db, o[len(way):]), i))
-        db.commit()
+    db.commit()
+    if old:
+        db.execute('vacuum')        # what was replaced is still in the file until then
+        db.execute('pragma user_version=1')
+    elif not db.execute('pragma user_version').fetchone()[0]:
+        db.execute('pragma user_version=1')
     return db
 
 
@@ -68,6 +79,24 @@ def _begin(settings):
     kinds.configure(**settings)
 
 
+def _batches(jobs, settings, many):
+    """The result of _read for each job, in order. With many, in several processes; if one of those dies, the rest is read here."""
+    done = 0
+    if many and (os.cpu_count() or 1) > 2:
+        import multiprocessing
+        pool = ProcessPoolExecutor(min(4, os.cpu_count() // 2), multiprocessing.get_context('spawn'), _begin, (settings,))
+        try:
+            for r in pool.map(_read, jobs, chunksize=4):
+                yield r
+                done += 1
+            return
+        except BrokenProcessPool:
+            pass
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+    yield from map(_read, jobs[done:])
+
+
 def update(db, setup, folders, now, say=lambda text: None):
     """Bring the store up to date. folders: {reader name: [folder or database]}. -> {'sessions', 'read', 'unread': {reason: n}, 'lines'}"""
     settings = setup.config.get('kinds', {})
@@ -93,13 +122,7 @@ def update(db, setup, folders, now, say=lambda text: None):
                 db.executemany(f'delete from {t} where sid=?', gone)
     order = sorted(range(len(jobs)), key=sizes.__getitem__)     # oldest first, so a copied record counts where it was first written
     jobs, total = [jobs[i] for i in order], sum(s[2] for s in sizes)
-    pool, args = None, [j[:4] for j in jobs]
-    if total > 200e6 and (os.cpu_count() or 1) > 2:
-        import multiprocessing
-        pool = multiprocessing.get_context('spawn').Pool(min(4, os.cpu_count() // 2), _begin, (settings,))
-        results = pool.imap(_read, args, chunksize=4)
-    else:
-        results = map(_read, args)
+    results = _batches([j[:4] for j in jobs], settings, total > MANY)
     skipped, told, failed = 0, time.time(), 0
     try:
         for i, (job, batch) in enumerate(zip(jobs, results)):
@@ -107,7 +130,7 @@ def update(db, setup, folders, now, say=lambda text: None):
                 db.execute('savepoint one')
                 try:
                     skipped += batch.skipped + _save(db, job[0], job[4], batch, now)
-                except (sqlite3.IntegrityError, sqlite3.InterfaceError, sqlite3.ProgrammingError, ValueError, TypeError, OverflowError) as e:
+                except (sqlite3.IntegrityError, sqlite3.InterfaceError, sqlite3.ProgrammingError, ValueError, TypeError, AttributeError, LookupError, OverflowError) as e:
                     db.execute('rollback to one')
                     batch = type(e).__name__
                 db.execute('release one')
@@ -118,8 +141,7 @@ def update(db, setup, folders, now, say=lambda text: None):
                 told = time.time()
                 say(f'  read {i + 1:,} of {len(jobs):,} sessions')
     finally:
-        if pool:
-            pool.terminate()
+        results.close()
     db.execute('delete from ev where ts<?', (now - RECENT,))
     place(db, setup)
     return dict(sessions=len(found), read=len(jobs) - failed, unread=unread, lines=skipped)
@@ -136,10 +158,11 @@ def _save(db, reader, stamp, b, now):
     elif b.since != 'add':
         db.execute('delete from cnt where sid=? and step>=?', (sid, b.since))
         db.execute('delete from ev where sid=? and ts>=?', (sid, b.since))
-    agg, recent, last = {}, [], None
+    agg, recent, last, fresh, links = {}, [], None, set(), []
     for t, k, key in events:
         if key is not None and not db.execute('insert or ignore into seen values(?,?)', (key, sid)).rowcount:
             continue                    # a copy: resumed and forked sessions repeat earlier records
+        fresh.add(key)
         step = (sid, int(t // STEP * STEP), k)
         agg[step] = agg.get(step, 0) + 1
         last = max(t, last or t)
@@ -147,7 +170,11 @@ def _save(db, reader, stamp, b, now):
             recent.append((sid, t, k))
     db.executemany('insert into cnt values(?,?,?,?) on conflict(sid,step,kind) do update set n=n+excluded.n', [(*k, n) for k, n in agg.items()])
     db.executemany('insert into ev values(?,?,?)', recent)
-    db.executemany('insert into link values(?,?,?)', [(sid, t, way + digest(db, o)) for t, way, o in b.links])
+    for t, way, other, key in b.links:
+        if key is None or key in fresh:         # once for each message, like the counts
+            fresh.discard(key)
+            links.append((sid, t, way + digest(db, other)))
+    db.executemany('insert into link values(?,?,?)', links)
     db.executemany('insert or ignore into alias values(?,?)', [(digest(db, a), sid) for a in s.alias])
     db.execute('''update ses set stamp=?,state=?,cwd=?,machine=?,sub=?,prompts=?,
                   last=case when ? then max(coalesce(last,0),coalesce(?,0)) else ? end where sid=?''',

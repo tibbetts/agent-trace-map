@@ -46,12 +46,12 @@ def _record(d, sub):
                 name, inp = str(b.get('name') or ''), b.get('input')
                 events.append((t, kind(name, inp), key('c', b.get('id') or (d.get('uuid'), name))))
                 if name == 'SendMessage' and not sub and isinstance(inp, dict):
-                    links.append((t, '', str(inp.get('to') or inp.get('recipient') or '')))
+                    links.append((t, '', str(inp.get('to') or inp.get('recipient') or ''), events[-1][2]))
         return events, links, 0, False
     origin = d.get('origin') if isinstance(d.get('origin'), dict) else {}
     u, p = (t, 'm', key('m', d.get('uuid') or t)), key('p', d.get('uuid') or t)
     if origin.get('kind') == 'peer':
-        return [u, (t, 'peer', p)], [] if sub else [(t, 'from:', str(origin.get('from') or ''))], 0, False
+        return [u, (t, 'peer', p)], [] if sub else [(t, 'from:', str(origin.get('from') or ''), p)], 0, False
     if sub:
         return [u, (t, 'start', p)], [], 0, True
     if d.get('isMeta') or d.get('isCompactSummary') or d.get('isSidechain') or d.get('promptSource') == 'system':

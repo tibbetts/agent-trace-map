@@ -22,8 +22,8 @@ If you use agentsview, `--agentsview FILE` reads its database, read-only. Do not
 
 ## Files that are not logs
 
-Only regular files are read, each once, even if several links lead to it. Links to nothing, named pipes and files that cannot be read are skipped, counted and reported. So is a single record with an impossible folder or time.
+Only regular files are read, each once, even if several links lead to it. Links to nothing, named pipes and files that cannot be read are skipped, counted and reported. So is a single record with an impossible folder or time, or a line longer than 32 MB.
 
 ## Refreshing
 
-A file that has grown is read from where the last run stopped. If its earlier part changed, it is read again from the start.
+A file that has grown is read from where the last run stopped. If the 4 KB before that point changed, it is read again from the start. A change further back is not noticed; `--fresh` reads everything again.

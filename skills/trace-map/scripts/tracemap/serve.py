@@ -2,7 +2,7 @@
 import gzip, hashlib, json, os, tempfile, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from .setup import Setup
+from .setup import NOTES
 
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'web')
 JS, JSON = 'text/javascript; charset=utf-8', 'application/json'
@@ -103,7 +103,7 @@ def one_file(page, lapses):
     def web(n):
         with open(os.path.join(WEB, n), encoding='utf-8') as f:
             return f.read()
-    data = {'map.json': dict(page, snapshot=1, notes=[n for n in page['notes'] if n not in Setup.notes]), 'status.json': dict(ok=True, at=page['collected']), **{f'lapse-{n}.json': v for n, v in lapses.items()}}
+    data = {'map.json': dict(page, snapshot=1, notes=[n for n in page['notes'] if n not in NOTES]), 'status.json': dict(ok=True, at=page['collected']), **{f'lapse-{n}.json': v for n, v in lapses.items()}}
     text = json.dumps(data, separators=(',', ':')).replace('<', '\\u003c')
     logic = web('logic.js').replace('\nexport ', '\n')
     app = '\n'.join(l for l in web('app.js').split('\n') if not l.startswith('import '))

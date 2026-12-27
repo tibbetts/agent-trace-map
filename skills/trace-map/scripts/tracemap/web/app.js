@@ -11,11 +11,14 @@ const $ = id => document.getElementById(id), svg = $('map');
 const el = (tag, attrs = {}, parent, text) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; parent?.append(e); return e; };
 const h = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const f = x => x.toFixed(1), sum = o => Object.values(o).reduce((a, b) => a + b, 0), num = n => n.toLocaleString('en-US');
-const clock = t => new Date(t * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-const day = t => new Date(t * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' });
-const since = () => new Date(map.start * 1000).toLocaleDateString([], { month: 'long', day: 'numeric', ...(new Date(map.start * 1000).getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) });
+// A page made for others gives all its times in UTC, because local ones would show where its maker is.
+const zone = () => map.utc ? { timeZone: 'UTC' } : {};
+const clock = t => new Date(t * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', ...zone() });
+const day = (t, o = {}) => new Date(t * 1000).toLocaleDateString([], { month: 'short', day: 'numeric', ...o, ...zone() });
+const year = t => day(t, { month: undefined, day: undefined, year: 'numeric' });
+const since = () => day(map.start, { month: 'long', ...(year(map.start) === year(Date.now() / 1000) ? {} : { year: 'numeric' }) });
 const machine = m => map.machines[m]?.name || 'an unknown machine', several = () => Object.keys(map.machines).length > 1;
-const when = t => new Date(t * 1000).toDateString() === new Date().toDateString() ? clock(t) : `${day(t)}, ${clock(t)}`;
+const when = t => map.utc && map.collected - t > 7 * 86400 ? day(t) : (day(t, { year: 'numeric' }) === day(Date.now() / 1000, { year: 'numeric' }) ? clock(t) : `${day(t)}, ${clock(t)}`) + (map.utc ? ' UTC' : '');
 
 let R = null;   // the time lapse being shown, or null when live: { ...unpack(), name, i, playing }
 let map, status, by, reachable = true, win = '15m', group = null, sel = null, hover = null, boxes = {}, view = { k: 1, x: 0, y: 0 };
@@ -142,8 +145,8 @@ function labels(total, live) {
 }
 const SHORT = { data: 'Data', git: 'Git', read: 'Read', tests: 'Tests', apps: 'Apps', scripts: 'Scripts', web: 'Web', edit: 'Edit', agents: 'Agents', other: 'Other' };
 
-const span = s => { const a = new Date(s.start * 1000), d = { weekday: 'short', month: 'short', day: 'numeric' }, day = a.toLocaleDateString([], { ...d, year: 'numeric' });
-  return R.size === 'day' ? day : R.size === 'week' ? `Week from ${day}` : `${a.toLocaleDateString([], d)}, ${clock(s.start)} to ${clock(s.end)}`; };
+const span = s => { const d = day(s.start, { weekday: 'short', year: 'numeric' }), utc = map.utc ? ' UTC' : '';
+  return R.size === 'day' ? d + utc : R.size === 'week' ? `Week from ${d}${utc}` : `${day(s.start, { weekday: 'short' })}, ${clock(s.start)} to ${clock(s.end)}${utc}`; };
 const STEP = { quarter: 'in these 15 minutes', hour: 'in this hour', day: 'on this day', week: 'in this week' };
 function words(all, live) {
   const now = Date.now() / 1000, F = freshness(map, status, now, reachable), t = map.collected;
@@ -294,7 +297,7 @@ async function load() {
     if (!map || m.collected !== map.collected) { map = m; for (const n of m.nodes) n.x0 = n.x; by = new Map(m.nodes.map(n => [n.i, n])); if (sel?.node) sel = by.has(sel.node.i) ? { node: by.get(sel.node.i) } : null; hover = null; 
       C = Object.fromEntries(m.groups.map(g => [g.k, g.color])); GROUPS = Object.fromEntries(m.groups.map(g => [g.k, g.name])); LIGHT = new Set(m.groups.filter(g => g.light).map(g => g.k));
       if (!(group in GROUPS)) group = null;
-      document.title = $('title').textContent = m.title; $('from').textContent = `From ${new Date(m.start * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' })}`;
+      document.title = $('title').textContent = m.title; $('from').textContent = `From ${day(m.start)}`;
       $('since').textContent = since(); $('to-person').textContent = `Messages to and from ${m.person.replace(/^(You$|The )/, w => w.toLowerCase())}`; $('notes').replaceChildren(...m.notes.map(t => h('p', { textContent: t })));
       document.body.classList.toggle('snapshot', !!m.snapshot); if (m.snapshot) $('live').textContent = 'Back to picture'; if (m.snapshot && first) { win = 'all'; buttons(); }
       groupButtons(); if (!sel) $('detail').hidden = true; }

@@ -44,6 +44,9 @@ def _calls(p):
     return None
 
 
+name = lambda v: v if isinstance(v, str) else None
+
+
 def read(ref, path, state):
     state = dict(state or {})
     it, more, pos = files.lines(path, state)
@@ -65,7 +68,7 @@ def read(ref, path, state):
                     m['own'] = m['mark']
                 else:
                     where = text(p.get('agent_path'))      # an agent's own name for its task: only its digest is kept
-                    m = dict(cwd=text(p.get('cwd')), sub=text(_sub(p)), id=p.get('id'), root=p.get('session_id') or p.get('id'),
+                    m = dict(cwd=text(p.get('cwd')), sub=text(_sub(p)), id=name(p.get('id')), root=name(p.get('session_id')) or name(p.get('id')),
                              own=0, mark=mark if isinstance(mark, int) else 0)
                 continue
             if what != 'response_item':
@@ -79,11 +82,11 @@ def read(ref, path, state):
                 events.append((t, kind(str(call[0] or ''), call[1]), key('c', p.get('call_id') or p.get('id') or (ref, t, call[0]))))
                 if call[0] in ('send_message', 'followup_task') and m and not m['sub']:
                     to = str((json.loads(call[1]) if isinstance(call[1], str) else call[1] or {}).get('target') or '')
-                    links.append((t, '', f"{m['root']}:{to if to.startswith('/') else '/root/' + to}"))
+                    links.append((t, '', f"{m['root']}:{to if to.startswith('/') else '/root/' + to}", events[-1][2]))
             elif p.get('type') == 'agent_message':
                 events += [(t, 'm', key('m', p.get('id') or (ref, t))), (t, 'peer', key('p', p.get('id') or (ref, t)))]
                 if m and not m['sub']:
-                    links.append((t, 'from:', f"{m['root']}:{p.get('author')}"))
+                    links.append((t, 'from:', f"{m['root']}:{p.get('author')}", events[-1][2]))
             elif p.get('type') == 'message' and p.get('role') in ('user', 'assistant'):
                 u = p.get('id') or (ref, t, p['role'])
                 if p['role'] == 'assistant':

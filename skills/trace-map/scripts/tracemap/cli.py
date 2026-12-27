@@ -88,10 +88,34 @@ def say_names(page, args):
     for name in args.show:
         if name.split(' / ')[-1] not in {s.split(' / ')[-1] for s in seen}:
             progress(f'Nothing is called {plain(name)}, so --show did nothing for it. Worktrees and subagent types need their full name: "project / worktree / type".')
-    print('Names that can be seen: ' + (', '.join(map(plain, seen)) or 'none') + '. Activity times, counts and which projects are grouped together can be seen too.')
+    print('Names that can be seen: ' + (', '.join(map(plain, seen)) or 'none') + '. Activity times, counts and which projects are grouped together can be seen too.\n'
+          'So someone who knows when a hidden project was worked on, for example from its public commits, can recognise it.')
+
+
+def refresh(args, setup, pages, hide):
+    db = None
+    try:
+        db, _, _ = collect(args, setup, quiet=True)
+        pages.update(serve.files(*build.build(db, setup, time.time(), hide)))
+        db.commit()
+    except (Exception, SystemExit) as e:
+        progress(f'{time.strftime("%H:%M")} refresh failed: {type(e).__name__}')
+        pages.update(serve.status(False))
+    finally:
+        if db:
+            db.close()                   # also after a failure, or its lock would stop every later refresh
 
 
 def main(argv=None):
+    try:
+        return run(argv)
+    except sqlite3.OperationalError as e:
+        sys.exit(f'The stored counts could not be used: {e}. If another run is busy with them, try again later, or use another --data folder.')
+    except PermissionError as e:
+        sys.exit(f'No permission to use {e.filename}')
+
+
+def run(argv):
     p = argparse.ArgumentParser(prog='trace_map.py', description='Draw your coding agents and the kinds of tool call they make, from the traces on this computer. Nothing is sent anywhere.')
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument('--claude', action='append', metavar='FOLDER', help='a Claude Code folder (default ~/.claude/projects); may be repeated. Giving any folder replaces all the defaults')
@@ -177,19 +201,12 @@ def main(argv=None):
     except OSError as e:
         sys.exit(f'Port {args.port} cannot be used: {e.strerror}')
 
-    def refresh():
+    def keep_fresh():
         while True:
             time.sleep(max(1, args.every) * 60)
-            try:
-                db, _, _ = collect(args, setup, quiet=True)
-                pages.update(serve.files(*build.build(db, setup, time.time(), hide)))
-                db.commit()
-                db.close()
-            except (Exception, SystemExit) as e:
-                progress(f'{time.strftime("%H:%M")} refresh failed: {type(e).__name__}')
-                pages.update(serve.status(False))
+            refresh(args, setup, pages, hide)
     args.fresh = False
-    threading.Thread(target=refresh, daemon=True).start()
+    threading.Thread(target=keep_fresh, daemon=True).start()
     print(f'Open http://127.0.0.1:{web.server_address[1]}/  It refreshes every {args.every:g} minutes. Other accounts on this computer can open it too. Stop with Ctrl-C.', flush=True)
     try:
         web.serve_forever()

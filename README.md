@@ -7,7 +7,7 @@ A picture of what your coding agents are doing, made from the Claude Code and Co
 You are at the top, your agents are the circles, and the kinds of tool call they make are at the bottom. Pick a period, a group or one agent, or play the whole history as a time lapse.
 
 - Runs on your computer and makes no network requests. The live page listens on 127.0.0.1 only, so other computers cannot open it. Other accounts on the same computer can.
-- The result holds names, times and counts: the names of projects, worktrees, subagent types and groups. A group is named after a parent folder unless you choose the groups. Prompts, commands, file paths and tool output never go into it.
+- The result holds names, times and counts: the names of projects, worktrees, subagent types and groups. A project or group is named after one folder, or two if names repeat, unless you choose the names. Prompts, commands, whole file paths and tool output never go into it. Your home folder is not named, but one in an unusual place, such as `/data/home/pat` in logs from another computer, looks like any other folder.
 - Needs Python 3.9 or later and nothing else. Made for macOS and Linux.
 
 ## Try it with made-up data
@@ -42,7 +42,15 @@ The normal picture shows the names of your projects, worktrees, subagent types a
 python3 skills/trace-map/scripts/trace_map.py html --share --show orchard-api -o share.html
 ```
 
-`--share` hides every name except those you give with `--show`. Places, colors and order say nothing about the hidden names. `--show docs` shows a project or group called docs, and nothing else with that name. For a worktree or subagent type give the full name, such as `--show "orchard-api / fix-login"`. The script reads the finished file and lists the names that can be seen. Look at the page before you send it. It still shows when agents were active, how much they did, how many there are, and which projects are grouped together.
+`--share` hides every name except those you give with `--show`. Places, colors and order say nothing about the hidden names. `--show docs` shows a project or group called docs, and nothing else with that name. For a worktree or subagent type give the full name, such as `--show "orchard-api / fix-login"`. The script reads the finished file and lists the names that can be seen. Look at the page before you send it.
+
+**Hiding a name does not make a project unrecognisable.** Someone who knows a few times when it was worked on, for example from its public commits, can often tell which circle it is. The file still shows:
+
+- when each agent was active: to 15 minutes in the last day, to the hour in the last week, or in all of a history under ten days, and by day or week before that. It also shows when the file was made, and which agents were working just then
+- how many prompts and messages each agent had, and which kinds of tool it used, how often
+- how many worktrees and subagent types each project has, who messages whom, and which projects are grouped together
+
+Days and times in it are UTC, so they do not give your time zone, though the hours you keep may suggest it. If nobody may learn that a project exists, leave it out with `ignore`.
 
 ## Settings
 

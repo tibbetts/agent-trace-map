@@ -36,7 +36,10 @@ It also replaces the title and the person's name with neutral words. `--show` ta
 
 Before they send it or leave it open, tell them:
 - which names are visible, as the script lists them from the finished file, and to look at the page themselves;
-- that the picture still shows activity times, counts, how many projects and agents there are, and which of them belong together. So a hidden project can be seen to exist, and to be in the same group as a named one. To leave projects out altogether, put them under `ignore` in the settings.
+- that hiding a name does not make a project unrecognisable. Someone who knows a few times when it was worked on, for example from its public commits, can often tell which circle it is;
+- what the file still shows: when each agent was active (to 15 minutes in the last day, to the hour in the last week, or in all of a history under ten days, by day or week before that), prompts, messages and kinds of tool per agent, how many worktrees and subagent types each project has, who messages whom, and which projects are grouped together. Days and times are UTC, but the hours someone keeps may suggest their time zone.
+
+If a project must not be recognised, leave it out with `ignore` in the settings and make the file again.
 
 If they want a still image, take a screenshot of the share-safe page.
 

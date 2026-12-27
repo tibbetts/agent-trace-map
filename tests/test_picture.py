@@ -1,4 +1,4 @@
-import json, math, os, threading, unittest, urllib.error, urllib.request
+import json, math, os, socket, threading, unittest, urllib.error, urllib.request
 
 from helpers import NOW, SECRET, Case, call, user
 from tracemap import build, serve, setup
@@ -275,7 +275,9 @@ class CommandLine(Case):
         out = self.run_('projects', *where, '--config', 'c.json').stdout
         self.assertRegex(out, 'orchard-api +Mine')
         self.assertNotIn('tidepool', out)
-        for more in (['html', '-o', 'no/x.html'], ['html', '--adapter', 'none.py'], ['serve', '--port', '1']):
+        taken = socket.create_server(('127.0.0.1', 0))
+        self.addCleanup(taken.close)
+        for more in (['html', '-o', 'no/x.html'], ['html', '--adapter', 'none.py'], ['serve', '--port', str(taken.getsockname()[1])]):
             r = self.run_(more[0], *where, *more[1:])
             self.assertTrue(r.returncode and 'Traceback' not in r.stderr, r.stderr)
 

@@ -1,6 +1,8 @@
 """Shared by the readers of .jsonl traces: find the files, and read what is new in one, line by line, without holding it in memory."""
 import hashlib, os, stat, subprocess, sys
 
+LONGEST = 32 << 20     # bytes in a line; a longer one is skipped, not held in memory
+
 
 class NotAFile(Exception):
     """A link to nothing, a named pipe, a device: something that only looks like a log."""
@@ -95,14 +97,27 @@ def lines(path, state):
 
     def run():
         n = at if more else 0
-        for line in f:
-            if not line.endswith(b'\n'):     # still being written: leave it for next time
+        for line, size in _split(f):
+            if not size:                     # still being written: leave it for next time
                 break
-            n += len(line)
+            n += size
             yield line
         pos.update(at=n, mark=_mark(f, n))
         f.close()
     return run(), more, pos
+
+
+def _split(f):
+    """-> (line, its size), with size 0 for a last line that has no end. One that is too long comes as b'!'."""
+    part = f.readline(LONGEST)
+    while part:
+        line, size = part, len(part)
+        while part and not part.endswith(b'\n'):
+            part = f.readline(LONGEST)
+            size += len(part)
+            line = b'!' if part else line
+        yield line, size if part else 0
+        part = f.readline(LONGEST)
 
 
 def _zst(file):
@@ -111,7 +126,7 @@ def _zst(file):
             try:
                 from compression import zstd
                 with zstd.open(file, 'rb') as f:
-                    yield from f
+                    yield from (l for l, _ in _split(f))
                 return
             except ImportError:
                 pass
@@ -120,6 +135,6 @@ def _zst(file):
         except FileNotFoundError:
             raise NoZstd('compressed') from None
         with p.stdout:
-            yield from p.stdout
+            yield from (l for l, _ in _split(p.stdout))
         if p.wait():
             raise OSError('damaged compressed file')
