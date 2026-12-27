@@ -20,6 +20,7 @@
       <div class="lapse"><span id="lapse-label">Time lapse</span><div id="lapses" class="seg" role="group" aria-labelledby="lapse-label">
         <button data-l="24h" aria-pressed="false">24 hours</button><button data-l="7d" aria-pressed="false">7 days</button><button data-l="all" id="from" aria-pressed="false">From the start</button>
       </div></div>
+      <div class="seg"><button id="bare" aria-pressed="false">Hide tool calls</button></div>
       <div class="seg" role="group" aria-label="Zoom"><button id="out" aria-label="Zoom out">−</button><button id="in" aria-label="Zoom in">+</button><button id="fit">Fit</button></div>
     </div>
     <div id="replay" hidden>
@@ -33,7 +34,7 @@
       <li class="is-live not-snapshot"><svg viewBox="0 0 30 30"><circle cx="15" cy="15" r="8"/><circle class="ring recent" cx="15" cy="15" r="12.5"/></svg>Finished or waiting, within the hour</li>
       <li class="not-snapshot"><svg viewBox="0 0 30 30"><circle cx="15" cy="15" r="8" opacity=".3"/></svg>Quiet</li>
       <li class="is-live not-snapshot"><svg viewBox="0 0 30 30"><circle cx="15" cy="15" r="8" opacity=".3"/><text x="15" y="20" text-anchor="middle" font-size="14" font-weight="700">?</text></svg>Not known</li>
-      <li><svg viewBox="0 0 30 30"><path d="M2 15h26" stroke="#8c97aa" stroke-width="4"/></svg>Messages between agents</li>
+      <li><button id="mesh" aria-pressed="false"><svg viewBox="0 0 30 30"><path d="M2 15h26" stroke="#8c97aa" stroke-width="4"/></svg>Messages between agents</button></li>
       <li><svg viewBox="0 0 30 30"><path d="M2 15h26" stroke="#3b8069" stroke-width="4"/></svg><span id="to-person">Messages to and from you</span></li>
     </ul>
   </section>
@@ -42,7 +43,7 @@
     <section id="now"></section>
     <section id="about">
       <h2>About this picture</h2>
-      <p>A circle’s size shows all the messages an agent has handled since <span id="since"></span>. Lines run to the three kinds of tool it called most in the period shown.</p>
+      <p>A circle’s size shows all the messages an agent has handled since <span id="since"></span>.<span id="with-calls"> Lines run to the three kinds of tool it called most in the period shown.</span><span id="without-calls" hidden> With tool calls hidden, agents that message each other are placed closer together.</span></p>
       <p>A shell command that does several things counts once, so reading files is undercounted.</p>
       <div id="notes"></div>
       <p>Layout inspired by <a href="https://metr.org/blog/2026-12-22-anthropic-alignment-assessment/" rel="noreferrer">a figure from METR</a>.</p>

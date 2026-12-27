@@ -1,4 +1,4 @@
-import { ago, freshness, glow, pace, stateOf, unit, unpack } from './logic.js';
+import { ago, freshness, gather, glow, pace, stateOf, unit, unpack } from './logic.js';
 
 let C = {}, GROUPS = {}, LIGHT = new Set();   // from the data: color, name, and which colors need dark text
 const KIND = { data: ['Databases', 'and servers'], git: ['Git and', 'GitHub'], read: ['Read and', 'search files'], tests: ['Tests, builds', 'and checks'],
@@ -21,7 +21,7 @@ const machine = m => map.machines[m]?.name || 'an unknown machine', several = ()
 const when = t => map.utc && map.collected - t > 7 * 86400 ? day(t) : (day(t, { year: 'numeric' }) === day(Date.now() / 1000, { year: 'numeric' }) ? clock(t) : `${day(t)}, ${clock(t)}`) + (map.utc ? ' UTC' : '');
 
 let R = null;   // the time lapse being shown, or null when live: { ...unpack(), name, i, playing }
-let map, status, by, reachable = true, win = '15m', group = null, sel = null, hover = null, boxes = {}, view = { k: 1, x: 0, y: 0 };
+let map, status, by, reachable = true, win = '15m', group = null, sel = null, hover = null, bare = false, free = null, boxes = {}, view = { k: 1, x: 0, y: 0 };
 const root = el('g', {}, svg), layers = Object.fromEntries(['ghost', 'mesh', 'rich', 'calls', 'frame', 'nodes', 'labels'].map(k => [k, el('g', k === 'nodes' || k === 'labels' || k === 'frame' ? {} : { fill: 'none', 'stroke-linecap': 'round' }, root)]));
 
 const step = () => R.steps[R.i];
@@ -37,7 +37,9 @@ function layout() {
   W = wide ? Math.round(Math.min(2300, Math.max(BASE, HT * w / room))) : BASE;
   BAR.x = (W - BAR.w) / 2;
   svg.setAttribute('viewBox', `0 ${TOP} ${W} ${HT}`); svg.style.maxHeight = wide ? `${room}px` : '';
-  for (const n of map.nodes) n.x = n.x0 * W / BASE;
+  // Without the tool boxes the circles have the whole height. Once placed they stay, until an agent is new or the shape changes.
+  if (bare && (free?.W !== W || map.nodes.some(n => !free.at.has(n.i)))) free = { W, at: gather(map.nodes.map(n => ({ i: n.i, g: n.g, r: n.r, x: n.x0 * W / BASE, y: n.y0 })), map.edges.map(([a, b, c]) => [a, b, c.all || 0]), { x0: 14, x1: W - 14, y0: BAR.y + BAR.h + 60, y1: TOP + HT - 30 }) };
+  for (const n of map.nodes) [n.x, n.y] = bare ? free.at.get(n.i) : [n.x0 * W / BASE, n.y0];
   place(view);
 }
 const focus = () => hover || sel;
@@ -61,10 +63,11 @@ function draw() {
   if (old.length) { const g = el('g', { class: 'fading' }, layers.ghost); g.append(...old); }
 
   // messages between agents
-  const es = edges(), most = R ? R.mostEdge : Math.max(1, ...es.map(e => e[2]));
+  const every = edges(), es = every.filter(([a, b]) => by.has(a) && by.has(b) && shown(by.get(a)) && shown(by.get(b))), most = R ? R.mostEdge : Math.max(1, ...every.map(e => e[2]));
+  const talk = new Set(es.flatMap(([a, b]) => [a, b]));   // who has such a line
   for (const [a, b, n] of es) {
-    const p = by.get(a), q = by.get(b); if (!p || !q || !shown(p) || !shown(q)) continue;
-    const dx = q.x - p.x, dy = q.y - p.y, on = fn && (fn === p || fn === q), s = Math.min(1, n / most);
+    const p = by.get(a), q = by.get(b);
+    const dx = q.x - p.x, dy = q.y - p.y, on = fo?.mesh || fn && (fn === p || fn === q), s = Math.min(1, n / most);
     el('path', { d: `M${f(p.x)},${f(p.y)}Q${f((p.x + q.x) / 2 - dy * .12)},${f((p.y + q.y) / 2 + dx * .12)} ${f(q.x)},${f(q.y)}`, stroke: '#566173', 'stroke-width': f(1 + 14 * (isAll() ? s : s * .5)), opacity: fo && !on ? .05 : on ? .6 : isAll() ? .2 : .35 }, layers.mesh);
   }
   // messages to and from the person
@@ -76,7 +79,7 @@ function draw() {
   for (const [n, d] of rd) el('path', { d, stroke: '#3b8069', 'stroke-width': isAll() ? 1.1 : 1.6, opacity: fo && fn !== n ? .05 : fn === n ? .8 : isAll() ? .3 : .5 }, layers.rich);
   // calls
   const cs = [];
-  for (const n of ns) {
+  if (!bare) for (const n of ns) {
     if (!shown(n)) continue;
     let top = Object.entries(calls(n)).sort((a, b) => b[1] - a[1]);
     if (fn !== n) top = fk ? top.filter(e => e[0] === fk) : top.slice(0, 3);
@@ -90,11 +93,11 @@ function draw() {
   for (const { n, k, d } of cd.values()) { const on = fn === n || fk === k; el('path', { d, stroke: C[n.g], 'stroke-width': isAll() ? 1.05 : 1.4, opacity: fo && !on ? .05 : on ? .75 : isAll() ? .36 : .5 }, layers.calls); }
   // the person and the boxes
   el('rect', { x: BAR.x, y: BAR.y, width: BAR.w, height: BAR.h, fill: '#3b8069' }, layers.frame);
-  for (const k of ks) el('rect', { x: f(boxes[k][0]), y: TY, width: f(boxes[k][1]), height: TH, fill: fk === k ? '#111' : total[k] ? '#4a5262' : '#b4b9c2' }, layers.frame);
+  if (!bare) for (const k of ks) el('rect', { x: f(boxes[k][0]), y: TY, width: f(boxes[k][1]), height: TH, fill: fk === k ? '#111' : total[k] ? '#4a5262' : '#b4b9c2' }, layers.frame);
   // circles
   for (const n of [...ns].sort((a, b) => b.r - a.r)) {
     const lit = R && glow(R, n.i, R.i); if (R && lit === null) continue;
-    const s = R ? (lit === 1 ? 'working' : 'past') : stateOf(n, live), used = sum(calls(n)) > 0, faint = !shown(n) || (fk && !calls(n)[fk]);
+    const s = R ? (lit === 1 ? 'working' : 'past') : stateOf(n, live), used = sum(calls(n)) > 0, faint = !shown(n) || (fk && !calls(n)[fk]) || (fo?.mesh && !talk.has(n.i));
     const g = el('g', { opacity: faint ? .12 : 1 }, layers.nodes);
     const full = s === 'working' || s === 'recent' || isAll();
     el('circle', { cx: n.x, cy: n.y, r: n.r, fill: '#fff' }, g);
@@ -104,25 +107,26 @@ function draw() {
     if (s === 'working' && !R) el('circle', { class: 'pulse', cx: n.x, cy: n.y, r: n.r + 5 }, g);
     if (fn === n) el('circle', { cx: n.x, cy: n.y, r: n.r + 10, fill: 'none', stroke: '#1b62c4', 'stroke-width': 3, 'vector-effect': 'non-scaling-stroke' }, g);
   }
-  labels(total, live); words(all, live); if (R) replayBar(); if (sel) detail();
+  $('mesh').setAttribute('aria-pressed', !!sel?.mesh);
+  labels(total, live, talk); words(all, live); if (R) replayBar(); if (sel) detail(es.length);
 }
 
 /** Labels keep a readable size on any screen; the ones that do not fit are left out, busiest agents first. */
-function labels(total, live) {
+function labels(total, live, talk) {
   const L = layers.labels; L.replaceChildren();
   const px = 1 / (Math.min((svg.clientWidth || 1000) / W, (svg.clientHeight || 1000) / HT) * view.k), state = n => R ? 'past' : stateOf(n, live), fs = Math.max(15.5, 12 * px) / Math.max(1, view.k * .8), taken = [];
   const halo = { stroke: '#fff', 'stroke-width': fs * .28, 'stroke-linejoin': 'round', 'paint-order': 'stroke' };
   const big = Math.min(Math.max(22, 13 * px), 46);
   const right = map.person; el('text', { x: BAR.x + BAR.w + 14, y: BAR.y + 26, 'font-size': big, fill: '#3b8069' }, L, right);
   const pitch = W / 10 / (px * view.k), narrow = pitch < 84, bs = Math.max(15, Math.min(12 * px * view.k, W / 10 / 7.8));   // boxes keep their label size when zoomed
-  for (const k in KIND) {
+  if (!bare) for (const k in KIND) {
     const [x, w] = boxes[k], c = x + w / 2;
     if (!narrow) { KIND[k].forEach((t, i) => el('text', { x: c, y: TY + TH + bs * (1.25 + i * 1.12), 'font-size': f(bs), 'text-anchor': 'middle' }, L, t)); el('text', { x: c, y: TY + TH + bs * 3.55, 'font-size': f(bs), 'text-anchor': 'middle', fill: '#5c5c5c' }, L, num(total[k])); }
     else el('text', { x: c, y: TY + TH + (Object.keys(KIND).indexOf(k) % 2 ? 23 : 11.5) * px, 'font-size': 10.5 * px, 'text-anchor': 'middle' }, L, SHORT[k]);
   }
   const rank = n => (focus()?.node === n ? 1e6 : 0) + ({ working: 3000, recent: 1000 }[state(n)] || 0) + (R ? 1000 * glow(R, n.i, R.i) : 0) + n.r;
   for (const n of map.nodes.filter(n => shown(n) && (n.named || focus()?.node === n) && (!R || focus()?.node === n || glow(R, n.i, R.i) > .3)).sort((a, b) => rank(b) - rank(a))) {
-    const t = n.t, faint = focus() && focus().node !== n && !(focus().kind && calls(n)[focus().kind]), st = state(n);
+    const t = n.t, faint = focus() && focus().node !== n && !(focus().kind && calls(n)[focus().kind]) && !(focus().mesh && talk.has(n.i)), st = state(n);
     if (n.lead && n.r < 13 && st !== 'working' && focus()?.node !== n && view.k < 2) continue;
     const parts = t.length * fs * .56 < n.r * 1.8 ? [t] : t.split(/(?<=-)/).reduce((a, w) => { const z = a.at(-1); z && (z + w).length <= 10 ? a[a.length - 1] = z + w : a.push(w); return a; }, []);
     const inner = Math.min(20, n.r * 1.72 / (Math.max(...parts.map(p => p.length)) * .6), n.r * 1.5 / (parts.length * 1.1));
@@ -176,13 +180,16 @@ function row(n, note) {
   b.firstChild.style.background = C[n.g]; return b;
 }
 
-function detail() {
+function detail(pairs) {
   const d = $('detail'), live = freshness(map, status, Date.now() / 1000, reachable).live;
   d.hidden = !sel; if (!sel) return;
   const close = h('button', { className: 'close', textContent: '×', onclick: () => pick(null) }); close.setAttribute('aria-label', 'Close');
   const label = R ? 'step shown' : { '15m': 'last 15 minutes', '1h': 'last hour', '24h': 'last 24 hours', all: `since ${since()}` }[win];
   const table = rows => { const top = Math.max(...rows.map(r => r[1])); return h('table', {}, ...rows.map(([t, c]) => { const b = h('b'); b.style.width = `${100 * c / top}%`; return h('tr', {}, h('td', {}, t), h('td', {}, b), h('td', { textContent: num(c) })); })); };
-  if (sel.node) {
+  if (sel.mesh) {
+    d.replaceChildren(h('header', {}, h('h2', { textContent: 'Messages between agents' }), close),
+      h('p', { textContent: `${pairs ? `Lines between ${num(pairs)} pair${pairs === 1 ? '' : 's'} of agents` : 'No lines between any pairs of agents'}, ${label}. A thicker line means more messages.` }));
+  } else if (sel.node) {
     const n = sel.node, rows = Object.entries(calls(n)).sort((a, b) => b[1] - a[1]).map(([k, c]) => [KIND[k].join(' '), c]);
     d.replaceChildren(h('header', {}, h('h2', { textContent: title(n) }), close),
       h('p', { textContent: `${R ? (step().worked.has(n.i) ? 'Active in this step' : 'Nothing recorded in this step') : map.snapshot ? `${n.sub ? 'Subagent type' : 'Agent'}` : live ? n.sw : `At ${when(map.collected)}: ${n.sw.toLowerCase()}`}. ${GROUPS[n.g]}${several() ? `, on ${machine(n.m)}` : ''}.` }),
@@ -203,7 +210,7 @@ function at(e) {
   let best, bd = slack;
   for (const n of map.nodes) { if (!shown(n)) continue; const d = Math.hypot(n.x - p.x, n.y - p.y) - n.r; if (d < bd) { bd = d; best = n; } }
   if (best) return { node: best };
-  if (p.y > TY - 8) for (const k in boxes) if (p.x > boxes[k][0] - 8 && p.x < boxes[k][0] + boxes[k][1] + 8) return { kind: k };
+  if (!bare && p.y > TY - 8) for (const k in boxes) if (p.x > boxes[k][0] - 8 && p.x < boxes[k][0] + boxes[k][1] + 8) return { kind: k };
   return null;
 }
 const same = (a, b) => a?.node === b?.node && a?.kind === b?.kind;
@@ -234,6 +241,12 @@ const up = e => { const tap = e.type === 'pointerup' && fingers.has(e.pointerId)
 svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
 svg.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && hover) { hover = null; draw(); } });
 svg.addEventListener('touchmove', e => { if (e.touches.length > 1 || view.k > 1) e.preventDefault(); }, { passive: false });
+$('bare').onclick = () => {
+  bare = !bare; $('bare').setAttribute('aria-pressed', bare); $('with-calls').hidden = bare; $('without-calls').hidden = !bare;
+  if (bare && sel?.kind) sel = null, $('detail').hidden = true;
+  hover = null; place({ k: 1, x: 0, y: 0 }); if (map) draw();
+};
+$('mesh').onclick = () => map && pick(sel?.mesh ? null : { mesh: true });
 addEventListener('keydown', e => { if (e.key === 'Escape' && sel) pick(null); });
 addEventListener('resize', () => map && later());
 
@@ -294,7 +307,7 @@ async function load() {
     const [m, s] = await Promise.all([getJSON('map.json'), getJSON('status.json')]);
     reachable = true; status = s;
     const first = !map;
-    if (!map || m.collected !== map.collected) { map = m; for (const n of m.nodes) n.x0 = n.x; by = new Map(m.nodes.map(n => [n.i, n])); if (sel?.node) sel = by.has(sel.node.i) ? { node: by.get(sel.node.i) } : null; hover = null; 
+    if (!map || m.collected !== map.collected) { map = m; for (const n of m.nodes) n.x0 = n.x, n.y0 = n.y; by = new Map(m.nodes.map(n => [n.i, n])); if (sel?.node) sel = by.has(sel.node.i) ? { node: by.get(sel.node.i) } : null; hover = null; 
       C = Object.fromEntries(m.groups.map(g => [g.k, g.color])); GROUPS = Object.fromEntries(m.groups.map(g => [g.k, g.name])); LIGHT = new Set(m.groups.filter(g => g.light).map(g => g.k));
       if (!(group in GROUPS)) group = null;
       document.title = $('title').textContent = m.title; $('from').textContent = `From ${day(m.start)}`;
