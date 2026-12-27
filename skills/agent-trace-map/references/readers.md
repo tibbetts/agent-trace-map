@@ -1,6 +1,6 @@
 # How the logs are read
 
-Each reader turns one kind of log into sessions and events: a message, a prompt you typed, a message from another agent, or a tool call of some kind. To add one, write a module with `find(folders)` and `read(...)` like those in [`readers/`](../scripts/tracemap/readers), and add it to `READERS` in `store.py`.
+Each reader turns one kind of log into sessions and events: a message, a prompt you typed, a message from another agent, or a tool call of some kind. To add one, write a module with `find(folders)` and `read(...)` like those in [`readers/`](../scripts/agenttracemap/readers), and add it to `READERS` in `store.py`.
 
 ## Claude Code
 

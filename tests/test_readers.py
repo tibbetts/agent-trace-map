@@ -147,7 +147,7 @@ class Codex(Case):
 class Agentsview(Case):
     def setUp(self):
         super().setUp()
-        from tracemap.readers import agentsview
+        from agenttracemap.readers import agentsview
         self.addCleanup(agentsview.close)
         self.path = self.dir + '/s.db'
         self.src = sqlite3.connect(self.path)

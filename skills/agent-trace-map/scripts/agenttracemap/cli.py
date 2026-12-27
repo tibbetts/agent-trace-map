@@ -1,4 +1,4 @@
-"""The command line. python3 trace_map.py --help"""
+"""The command line. python3 agent_trace_map.py --help"""
 import argparse, json, os, sqlite3, sys, threading, time
 
 from . import build, serve
@@ -7,7 +7,7 @@ from .setup import HOME, Setup, check, load
 from .share import Share, visible
 from .store import forget, open_store, progress, update
 
-DATA = os.path.join(os.environ.get('XDG_CACHE_HOME') or os.path.join(HOME, '.cache'), 'trace-map')
+DATA = os.path.join(os.environ.get('XDG_CACHE_HOME') or os.path.join(HOME, '.cache'), 'agent-trace-map')
 WHY = {'NoZstd': 'are compressed, and need Python 3.14 or the zstd program to read', 'PermissionError': 'could not be opened',
        'FileNotFoundError': 'disappeared while reading', 'OSError': 'are damaged', 'NotAFile': 'are not files (a broken link, for example)'}
 
@@ -118,7 +118,7 @@ def main(argv=None):
 
 
 def run(argv):
-    p = argparse.ArgumentParser(prog='trace_map.py', description='Draw your coding agents and the kinds of tool call they make, from the traces on this computer. Nothing is sent anywhere.')
+    p = argparse.ArgumentParser(prog='agent_trace_map.py', description='Draw your coding agents and the kinds of tool call they make, from the traces on this computer. Nothing is sent anywhere.')
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument('--claude', action='append', metavar='FOLDER', help='a Claude Code folder (default ~/.claude/projects); may be repeated. Giving any folder replaces all the defaults')
     common.add_argument('--codex', action='append', metavar='FOLDER', help='a Codex folder (default ~/.codex/sessions); may be repeated')
@@ -132,7 +132,7 @@ def run(argv):
     share.add_argument('--show', action='append', default=[], metavar='NAME', help='with --share: a project or group that may be named, or a worktree or subagent type as "project / worktree / type"; may be repeated')
     sub = p.add_subparsers(dest='cmd', required=True)
     c = sub.add_parser('html', parents=[common, share], help='write one HTML file that works on its own')
-    c.add_argument('-o', '--output', help='default: trace-map.html, or trace-map-share.html with --share')
+    c.add_argument('-o', '--output', help='default: agent-trace-map.html, or agent-trace-map-share.html with --share')
     c = sub.add_parser('serve', parents=[common, share], help='serve a page on this computer that refreshes itself')
     c.add_argument('--port', type=int, default=0, help='default: any free port')
     c.add_argument('--every', type=float, default=15, metavar='MINUTES')
@@ -159,7 +159,7 @@ def run(argv):
     if wrong:
         sys.exit('The settings file has a mistake: ' + wrong)
     if args.cmd == 'html' and not args.output:
-        args.output = 'trace-map-share.html' if args.share else 'trace-map.html'
+        args.output = 'agent-trace-map-share.html' if args.share else 'agent-trace-map.html'
     if args.cmd == 'html' and not os.path.isdir(os.path.dirname(os.path.abspath(args.output))):
         sys.exit(f'There is no folder {os.path.dirname(args.output)}')
     os.umask(0o077)                      # what we write is for this user only

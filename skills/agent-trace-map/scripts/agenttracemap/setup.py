@@ -1,4 +1,4 @@
-"""How trace-map finds agents, names them and groups them. Subclass Setup to change any of it (references/adapters.md)."""
+"""How agent-trace-map finds agents, names them and groups them. Subclass Setup to change any of it (references/adapters.md)."""
 import fnmatch, json, os, re
 
 from . import kinds

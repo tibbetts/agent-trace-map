@@ -4,11 +4,11 @@ from datetime import datetime, timezone
 from unittest import mock
 
 from helpers import NOW, ROOT, SECRET, Case, call, item, iso, user
-from tracemap import build, cli, serve, store
-from tracemap.setup import Setup
-from tracemap.share import Share, visible
+from agenttracemap import build, cli, serve, store
+from agenttracemap.setup import Setup
+from agenttracemap.share import Share, visible
 
-SCRIPTS = os.path.join(ROOT, 'skills/trace-map/scripts')
+SCRIPTS = os.path.join(ROOT, 'skills/agent-trace-map/scripts')
 ODD = [7, 0, -1, 2.5, 1e400, True, False, None, '', 'x' * 5000, '\ud800', 'a\0b', [], [1], ['a'], {}, {'a': 1}, [[{}]]]
 
 
@@ -35,7 +35,7 @@ def with_value(d, where, v):
 
 class Odd(Case):
     def test_folders_that_start_with_two_slashes(self):
-        r = isolated("from tracemap.setup import Setup\nfor p in ('//server/share/proj', '//', '/', '//tmp/x', '.', 'a'): print(Setup().place(p))")
+        r = isolated("from agenttracemap.setup import Setup\nfor p in ('//server/share/proj', '//', '/', '//tmp/x', '.', 'a'): print(Setup().place(p))")
         self.assertEqual(r.stdout.split('\n')[:2], ["('/server/share/proj', '')", "('/', '')"], r.stderr)
 
     def test_codex_ids_that_are_not_text(self):
@@ -65,7 +65,7 @@ class Odd(Case):
         self.build(share=Share())
 
     def test_very_long_lines(self):
-        from tracemap.readers import files
+        from agenttracemap.readers import files
         self.write('c/p/s.jsonl', [call(1, NOW - 900), '{"type":"user",' + 'x' * 5000 + '\n', call(2, NOW - 800)])
         with mock.patch.object(files, 'LONGEST', 1000):
             r = self.update()
@@ -85,8 +85,8 @@ class Odd(Case):
     def test_a_worker_process_that_dies(self):
         self.write('c/p/s.jsonl', [call(1, NOW - 900)])
         code = '''if __name__ == '__main__':
-    from tracemap import store
-    from tracemap.setup import Setup
+    from agenttracemap import store
+    from agenttracemap.setup import Setup
     store._begin, store.MANY = sys.exit, 0
     real, db = store.os.path.basename, store.open_store(':memory:')
     print(store.update(db, Setup(), {'claude': [sys.argv[3]]}, %r)['read'])''' % NOW
@@ -178,7 +178,7 @@ class Shared(Case):
     def test_it_says_that_projects_can_be_recognised(self):
         self.write('c/p/s.jsonl', [call(1, time.time() - 900)])
         said = self.run_('html', '--share', '--claude', 'c', '--data', 'd').stdout
-        with open(os.path.join(ROOT, 'README.md')) as f, open(os.path.join(ROOT, 'skills/trace-map/SKILL.md')) as g:
+        with open(os.path.join(ROOT, 'README.md')) as f, open(os.path.join(ROOT, 'skills/agent-trace-map/SKILL.md')) as g:
             for text in (said, f.read(), g.read()):
                 self.assertRegex(text, r'recogni[sz]')
 
@@ -293,7 +293,7 @@ class Stores(Case):
 
     def test_several_runs_at_once(self):
         self.write('c/p/s.jsonl', [call(1, time.time() - 900)])
-        a = [sys.executable, os.path.join(SCRIPTS, 'trace_map.py'), 'html', '--claude', 'c', '--data', 'd']
+        a = [sys.executable, os.path.join(SCRIPTS, 'agent_trace_map.py'), 'html', '--claude', 'c', '--data', 'd']
         running = [subprocess.Popen(a, cwd=self.dir, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True) for _ in range(6)]
         for p in running:
             err = p.communicate(timeout=60)[1]

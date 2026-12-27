@@ -1,4 +1,4 @@
-"""A made-up archive in the real formats, for trying trace-map and for its tests. Every name and count here is invented."""
+"""A made-up archive in the real formats, for trying agent-trace-map and for its tests. Every name and count here is invented."""
 import json, os, random, time
 
 PROJECTS = [('work', 'orchard-api', 9), ('work', 'checkout-web', 7), ('work', 'price-rules', 4), ('work', 'warehouse-sync', 3),

@@ -1,10 +1,10 @@
 import json, math, os, socket, threading, unittest, urllib.error, urllib.request
 
 from helpers import NOW, SECRET, Case, call, user
-from tracemap import build, serve, setup
-from tracemap.kinds import KINDS, configure, kind
-from tracemap.sample import write_sample
-from tracemap.setup import folder_name, PERSON, Setup
+from agenttracemap import build, serve, setup
+from agenttracemap.kinds import KINDS, configure, kind
+from agenttracemap.sample import write_sample
+from agenttracemap.setup import folder_name, PERSON, Setup
 
 
 class Picture(Case):
@@ -233,7 +233,7 @@ class CommandLine(Case):
     def test_adapter_file(self):
         self.run_('sample', 'arch', '--sessions', '10')
         with open(self.dir + '/mine.py', 'w') as f:
-            f.write("from tracemap.setup import Setup\nclass Mine(Setup):\n    title = 'Seen by my adapter'\n")
+            f.write("from agenttracemap.setup import Setup\nclass Mine(Setup):\n    title = 'Seen by my adapter'\n")
         r = self.run_('html', '--claude', 'arch/claude', '--data', 'data', '--adapter', 'mine.py', '-o', 'o.html')
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn('Seen by my adapter', self.read('o.html'))

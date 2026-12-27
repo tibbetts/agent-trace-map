@@ -1,6 +1,6 @@
 # Connect other sources
 
-An adapter is a Python file with a class `Mine`, based on `Setup`. Use it with `--adapter mine.py`. Override only what you need; the defaults are in [`setup.py`](../scripts/tracemap/setup.py).
+An adapter is a Python file with a class `Mine`, based on `Setup`. Use it with `--adapter mine.py`. Override only what you need; the defaults are in [`setup.py`](../scripts/agenttracemap/setup.py).
 
 Adapters are ordinary Python and run with your permissions, so read one before you use it.
 
@@ -8,7 +8,7 @@ An agent is known by a key: `(project path, worktree, subagent type)`, with empt
 
 ```python
 import time
-from tracemap.setup import PERSON, Setup
+from agenttracemap.setup import PERSON, Setup
 
 
 class Mine(Setup):

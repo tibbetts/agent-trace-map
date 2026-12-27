@@ -2,10 +2,10 @@ import json, os, subprocess, sys, tempfile, unittest
 from datetime import datetime, timezone
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SCRIPT = os.path.join(ROOT, 'skills/trace-map/scripts/trace_map.py')
-sys.path.insert(0, os.path.join(ROOT, 'skills/trace-map/scripts'))
-from tracemap import build, store          # noqa: E402
-from tracemap.setup import Setup           # noqa: E402
+SCRIPT = os.path.join(ROOT, 'skills/agent-trace-map/scripts/agent_trace_map.py')
+sys.path.insert(0, os.path.join(ROOT, 'skills/agent-trace-map/scripts'))
+from agenttracemap import build, store          # noqa: E402
+from agenttracemap.setup import Setup           # noqa: E402
 
 NOW = datetime(2030, 5, 20, 20, 0, tzinfo=timezone.utc).timestamp()
 SECRET = 'hunter2-secret'

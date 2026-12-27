@@ -3,8 +3,8 @@
 import sys
 
 if sys.version_info < (3, 9):
-    sys.exit('trace-map needs Python 3.9 or later.')
+    sys.exit('agent-trace-map needs Python 3.9 or later.')
 
 if __name__ == '__main__':
-    from tracemap.cli import main
+    from agenttracemap.cli import main
     sys.exit(main())

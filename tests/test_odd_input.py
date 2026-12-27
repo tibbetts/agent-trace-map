@@ -2,7 +2,7 @@
 import itertools, json, os, random, sqlite3, subprocess, sys, time, unittest
 
 from helpers import NOW, ROOT, SECRET, Case, call, item, iso, user
-from tracemap.kinds import configure, kind
+from agenttracemap.kinds import configure, kind
 
 
 class Records(Case):
@@ -38,7 +38,7 @@ class Records(Case):
         self.run_with(lambda: os.symlink('/nowhere/at/all', self.dir + '/c/p/gone.jsonl'), '1 sessions are not files')
 
     def test_deleted_between_listing_and_reading(self):
-        from tracemap.readers import claude
+        from agenttracemap.readers import claude
         self.write('c/p/good.jsonl', [call(1, NOW - 900)])
         gone = self.write('c/p/gone.jsonl', [call(2, NOW - 900)])
         real = claude.find
@@ -48,7 +48,7 @@ class Records(Case):
         self.assertEqual((r['unread'], r['read'], self.total('git')), ({'FileNotFoundError': 1}, 1, 1))
 
     def test_a_record_the_store_refuses(self):
-        from tracemap import store
+        from agenttracemap import store
         self.write('c/p/a.jsonl', [call(1, NOW - 900)])
         self.write('c/p/b.jsonl', [call(2, NOW - 800)])
         real, seen = store.digest, []
@@ -119,7 +119,7 @@ class Files(Case):
             self.assertEqual(os.stat(self.dir + '/data/' + name).st_mode & 0o77, 0, name)
 
     def test_writing_does_not_follow_a_link(self):
-        from tracemap import serve
+        from agenttracemap import serve
         victim = self.write('victim', ['keep me'])
         for name in ('map.json.tmp', 'map.json'):
             os.symlink(victim, self.dir + '/' + name)
@@ -144,7 +144,7 @@ class Files(Case):
         self.assertNotIn(SECRET, '\n'.join(self.db.iterdump()))
 
     def test_an_older_store_is_cleaned(self):
-        from tracemap import store
+        from agenttracemap import store
         path = self.dir + '/old.db'
         db = sqlite3.connect(path)
         db.executescript(store.SCHEMA)
@@ -164,8 +164,8 @@ class Slow(unittest.TestCase):
     """No command may take long to sort, however it is written."""
 
     def test_many_flags(self):
-        code = "import sys; sys.path.insert(0, sys.argv[1]); from tracemap.kinds import kind; print(kind('Bash', {'command': 'uv run' + ' --flag' * 60 + ' '}))"
-        r = subprocess.run([sys.executable, '-c', code, os.path.join(ROOT, 'skills/trace-map/scripts')], capture_output=True, text=True, timeout=10)
+        code = "import sys; sys.path.insert(0, sys.argv[1]); from agenttracemap.kinds import kind; print(kind('Bash', {'command': 'uv run' + ' --flag' * 60 + ' '}))"
+        r = subprocess.run([sys.executable, '-c', code, os.path.join(ROOT, 'skills/agent-trace-map/scripts')], capture_output=True, text=True, timeout=10)
         self.assertEqual(r.stdout.strip(), 'scripts')
 
     def test_every_pattern_on_repeated_pieces(self):

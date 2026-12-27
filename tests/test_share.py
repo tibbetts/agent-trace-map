@@ -2,10 +2,10 @@
 import json, math, os, random, re, subprocess, sys, time, unittest, urllib.request
 
 from helpers import NOW, SCRIPT, SECRET, Case, call, user
-from tracemap import build, serve
-from tracemap.sample import PROJECTS, TYPES, WORKTREES, write_sample
-from tracemap.setup import Setup
-from tracemap.share import Share, visible
+from agenttracemap import build, serve
+from agenttracemap.sample import PROJECTS, TYPES, WORKTREES, write_sample
+from agenttracemap.setup import Setup
+from agenttracemap.share import Share, visible
 
 AREAS = sorted({p[0] for p in PROJECTS})
 HIDDEN = sorted({p[1] for p in PROJECTS} - {'orchard-api'}) + AREAS + sorted(w for ws in WORKTREES.values() for w in ws) + TYPES
@@ -44,7 +44,7 @@ class Property(Case):
     """Only the hidden names differ, and chance is held fixed: then the shared file must be the same, byte for byte."""
 
     def shared(self, where, setup):
-        from tracemap import store
+        from agenttracemap import store
         db = store.open_store(':memory:')
         self.addCleanup(db.close)
         store.update(db, setup, {'claude': [where + '/claude'], 'codex': [where + '/codex']}, NOW)
@@ -134,7 +134,7 @@ class Hidden(Case):
     def test_adapter_from_the_command_line(self):
         self.run_('sample', 'arch', '--sessions', '20')
         with open(self.dir + '/mine.py', 'w') as f:
-            f.write('''from tracemap.setup import Setup
+            f.write('''from agenttracemap.setup import Setup
 class Mine(Setup):
     title, person, notes, machines = 'Acme agents', 'Patricia', ['Acme only'], {'pats-laptop': 'the laptop of Pat', 'acme-server': 'Acme'}
     def machine(self, name): return 'pats-laptop'
@@ -197,8 +197,8 @@ class Mine(Setup):
         where = ['--claude', 'arch/claude', '--data', 'data']
         self.run_('html', '--share', *where)
         self.run_('html', *where)
-        self.assertNotIn('orchard', self.read('trace-map-share.html'))
-        self.assertIn('orchard', self.read('trace-map.html'))
+        self.assertNotIn('orchard', self.read('agent-trace-map-share.html'))
+        self.assertIn('orchard', self.read('agent-trace-map.html'))
 
 
 if __name__ == '__main__':

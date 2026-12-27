@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { freshness, glow, pace, stateOf, unit, unpack, RUN } from '../skills/trace-map/scripts/tracemap/web/logic.js';
+import { freshness, glow, pace, stateOf, unit, unpack, RUN } from '../skills/agent-trace-map/scripts/agenttracemap/web/logic.js';
 const map = (o = {}) => ({ collected: 100000, machines: { desk: { name: 'the desk', live: true, newest: 100000 }, attic: { name: 'the attic', live: true, newest: 100000 } }, ...o });
 const ok = { ok: true, at: 100001 }, w = { s: 'working' };
 test('fresh data is live and says nothing', () => { const f = freshness(map(), ok, 100300); assert.ok(f.live); assert.equal(f.problems.length, 0); assert.equal(stateOf(w, f.live), 'working'); });
