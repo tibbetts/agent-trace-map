@@ -20,13 +20,12 @@
       <div class="lapse"><span id="lapse-label">Time lapse</span><div id="lapses" class="seg" role="group" aria-labelledby="lapse-label">
         <button data-l="24h" aria-pressed="false">24 hours</button><button data-l="7d" aria-pressed="false">7 days</button><button data-l="all" id="from" aria-pressed="false">From the start</button>
       </div></div>
-      <div class="seg"><button id="bare" aria-pressed="false">Hide tool calls</button></div>
       <div class="seg" role="group" aria-label="Zoom"><button id="out" aria-label="Zoom out">−</button><button id="in" aria-label="Zoom in">+</button><button id="fit">Fit</button></div>
     </div>
     <div id="replay" hidden>
       <strong>Replay</strong><button id="play">Play</button><input id="slider" type="range" min="0" value="0" step="1" aria-label="Time shown"><output id="when"></output><button id="live">Back to live</button>
     </div>
-    <p id="caption"></p>
+    <div class="under"><p id="caption"></p><button id="bare" aria-pressed="false">Hide tool calls</button></div>
     <div id="stage"><svg id="map" viewBox="0 272 1400 1476" role="img" aria-label="You at the top, agents in the middle, kinds of tool call at the bottom"></svg></div>
     <div id="groups" role="group" aria-label="Show one project group"></div>
     <ul id="key">
